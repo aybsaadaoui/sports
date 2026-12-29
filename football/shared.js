@@ -108,9 +108,17 @@ export function unknownVoters(db, wa) {
   return Object.entries(out).map(([id, name]) => ({ id, name }));
 }
 
+// Man of the match: an open WhatsApp poll, 24 hours. Equal votes share it; three at most (then goals, then assists decide).
+export function tally(votes, stats = {}, until = Infinity) {
+  const n = {}; for (const v of Object.values(votes || {})) if (v.v && v.v !== "none" && v.at <= until) n[v.v] = (n[v.v] || 0) + 1;
+  const max = Math.max(0, ...Object.values(n)), s = (id, k) => stats[id]?.[k] || 0;
+  return { ids: Object.keys(n).filter((id) => n[id] === max).sort((a, b) => s(b, "g") - s(a, "g") || s(b, "a") - s(a, "a") || a.localeCompare(b)).slice(0, 3), votes: max, total: Object.values(n).reduce((a, b) => a + b, 0) };
+}
+
 export function buildView(db, league, { drafts = false, wa = null } = {}) {      // drafts: lineups not published yet (admin only)
   migrate(db);
   if (wa) { db = structuredClone(db); mergeVotes(db, wa); }
+  const motm = Object.assign({}, ...boxes(db, wa).map((b) => Object.fromEntries(Object.entries(b.games || {}).filter(([, g]) => g.motm?.ids?.length).map(([k, g]) => [k, { ids: g.motm.ids, votes: g.motm.votes, total: g.motm.total }]))));
   const S = db.settings, season = S.season;
   const fees = (db.fees || {})[season] || {}, lic = (db.licences || {})[season] || {};
   const { venues, byId } = mergeVenues(db, league);
@@ -149,7 +157,7 @@ export function buildView(db, league, { drafts = false, wa = null } = {}) {     
     pres.yes = squad;
     return { squad, waiting, lineup: line && (line.shown || drafts || played || Date.now() > kick) ? line : null, key: m.key, type: m.type, comp: m.comp, round: m.round, own: !!m.own, date: m.date, time, rdv: g.rdv || (time ? minus(time, +S.rdv || 0) : null), home,
       opp: home ? m.away : m.home, opp_id: home ? m.aid : m.hid, gf, ga, res: played ? (gf > ga ? "V" : gf < ga ? "D" : "N") : null, ff: !!m.ff,
-      venue: g.venue || m.vid, pitch: g.venue ? "" : m.pitch, note: g.note || "", fsgt_note: m.note, jersey: g.jersey || null, poster: g.poster || null, presence: pres, when, stats: g.stats || {} };
+      venue: g.venue || m.vid, pitch: g.venue ? "" : m.pitch, note: g.note || "", fsgt_note: m.note, jersey: g.jersey || null, poster: g.poster || null, presence: pres, when, stats: g.stats || {}, motm: (played && motm[m.key]) || null };
   });
 
   // last 5 championship results of every team, oldest first

@@ -91,6 +91,10 @@ export function lineupPoster(V, m, a, spots) {
 
 const KEEP_RIGHT = ["elias-celebrate2", "ziad-celebrate2"];          // on the left, the club badge would hide the face or the hands (worst first)
 const UPSIDE_DOWN = ["mouty-celebrate2"];                     // the face is at the bottom: show the whole figure above the headline
+// two celebrations per player, taking turns from one victory to the next (other: the one NOT on this game's victory poster)
+const celebration = (V, m, p, a, other = false) => { const win = V.matches.filter((x) => x.res === "V").findIndex((x) => x.key === m.key), second = (win + V.players.indexOf(p) + (other ? 1 : 0)) % 2; return second && a.has?.(p.id, "celebrate2") ? "celebrate2" : "celebrate"; };
+// man of the match: the hero pose, or a celebration too when we won
+const starPose = (V, m, p, a) => (m.res === "V" && rng(`${m.key}${p.id}star`)() < 0.5 ? celebration(V, m, p, a, true) : "hero");
 const scorers = (V, m, k) => Object.entries(m.stats || {}).filter(([, s]) => s[k]).sort((x, y) => y[1][k] - x[1][k]).map(([id, s]) => `${V.names[id]}${s[k] > 1 ? ` ×${s[k]}` : ""}`).join(", ");
 export function resultPoster(V, m, a, { rank = null } = {}) {
   const r = rng(m.key + "result"), here = m.presence.yes.map((id) => V.players.find((p) => p.id === id)).filter(Boolean), list = here.length ? here : V.players;
@@ -103,8 +107,7 @@ export function resultPoster(V, m, a, { rank = null } = {}) {
   const im = (p, pose, st) => `<img class="p" src="${a.img(p.id, pose)}" style="${st}">`, badge = `<img class="badge" src="${a.logo}" style="left:40px;top:36px">`;
   if (m.res === "V") {                                   // two or three panels, one celebration each, in the club blue, yellow and grey (no light blue: the user does not want it)
     const word = gap >= 4 ? pick(["Quelle démo !", "Festival !", "Carton plein !"], r) : gap === 1 ? pick(["À l'arraché !", "Ça passe !"], r) : pick(["Victoire !", "On l'a fait !"], r);
-    // two celebrations per player, taking turns from one victory to the next
-    const win = V.matches.filter((x) => x.res === "V").findIndex((x) => x.key === m.key), cel = (p) => ((win + V.players.indexOf(p)) % 2 && a.has?.(p.id, "celebrate2") ? "celebrate2" : "celebrate"), flip = (p) => UPSIDE_DOWN.includes(`${p.id}-${cel(p)}`);
+    const cel = (p) => celebration(V, m, p, a), flip = (p) => UPSIDE_DOWN.includes(`${p.id}-${cel(p)}`);
     const size = (p) => a.ratio(p.id, cel(p)), trio = who.length > 2 && who.reduce((x, p) => x + size(p), 0) < 1.62, on = trio ? [who[1], who[0], who[2]] : who.slice(0, 2);      // wide gestures need room: two panels
     const bad = (p) => { const i = KEEP_RIGHT.indexOf(`${p.id}-${cel(p)}`); return i < 0 ? 9 : i; }, z = on.length - 1; if (bad(on[0]) < bad(on[z])) [on[0], on[z]] = [on[z], on[0]];
     const Y = "#ffb21c", B = "#1b2fe8", G = "#6a748f", tint = trio ? pick([[B, Y, G], [G, Y, B], [Y, B, G], [G, B, Y]], r) : pick([[Y, B], [B, Y], [G, Y], [Y, G]], r), share = on.map((p) => Math.min(0.72, Math.max(0.46, size(p)))), all = share.reduce((x, y) => x + y, 0), X = [0]; share.forEach((s, k) => X.push(X[k] + (1080 * s) / all));
@@ -127,10 +130,20 @@ export function resultPoster(V, m, a, { rank = null } = {}) {
     ${foot("#050b24")}${badge}<div class="abs" style="left:176px;right:36px;top:44px;text-align:center">${fit(esc(word), 180, 860, 170, "sk head")}</div>`, "--s:#666f86");
 }
 
-export function motmPoster(V, m, a, id, votes, total) {
-  const r = rng(m.key + "motm"), p = V.players.find((x) => x.id === id), s = m.stats?.[id] || {};
+// ids: the winner, or the two or three players who share it
+export function motmPoster(V, m, a, ids, votes, total) {
+  const l = [ids].flat(), id = l[0], r = rng(m.key + "motm");
+  if (l.length > 1) {
+    const w = 1080 / l.length, B = "#1b2fe8", Y = "#ffb21c", G = "#6a748f", tint = l.length > 2 ? [B, Y, G] : [Y, B];
+    return page(a, `<div class="bg" style="background:#050b24"></div>${l.map((x, k) => { const t0 = k ? k * w + 40 : -60, b0 = k ? k * w - 40 : -60, last = k === l.length - 1, t1 = last ? 1140 : (k + 1) * w + 40, b1 = last ? 1140 : (k + 1) * w - 40, c = (k + 0.5) * w, pose = starPose(V, m, V.players.find((q) => q.id === x), a), size = a.ratio(x, pose), iw = UPSIDE_DOWN.includes(`${x}-${pose}`) ? 530 * size : Math.min(w * 1.15, 940 * size);
+      return `<div class="bg" style="clip-path:polygon(${t0 + 6}px 0,${t1 - 6}px 0,${b1 - 6}px 830px,${b0 + 6}px 830px)"><div class="bg" style="background:${tint[k]}"></div>${rays(r, c, 420, tint[k] === B ? "#5a72ff" : tint[k] === G ? "#9aa5c2" : "#fff", 64, 230, 0.55)}<img class="abs" src="${a.img(x, pose)}" style="left:${c - iw / 2}px;top:170px;width:${iw}px;filter:drop-shadow(10px 12px 0 #050b2455)"></div>
+        <div class="abs" style="left:${c - w / 2}px;width:${w}px;top:716px;text-align:center"><span class="t" style="display:inline-block;font-size:${l.length > 2 ? 62 : 84}px;line-height:1;background:#050b24;border-radius:10px;padding:8px 20px;white-space:nowrap">${esc(V.names[x])}</span></div>`; }).join("")}
+      <div class="abs" style="left:0;right:0;bottom:0;height:270px;background:#050b24;clip-path:polygon(0 34px,100% 0,100% 100%,0 100%)"></div><div class="abs" style="left:150px;right:30px;top:26px;text-align:center">${fit("Hommes du match", 150, 890, 140, "sk head")}</div><img class="badge" src="${a.logo}" style="left:26px;top:24px;width:96px;height:120px">
+      <div class="abs" style="left:44px;right:44px;bottom:48px;text-align:center"><div class="t" style="font-size:84px;color:#ffb21c">Ex æquo, ${votes} voix chacun</div><div style="font-size:34px;margin-top:20px">${total} votes, ${{ V: "victoire", N: "match nul", D: "défaite" }[m.res]} ${m.gf}-${m.ga} contre ${esc(m.opp)}</div></div>`);
+  }
+  const p = V.players.find((x) => x.id === id), s = m.stats?.[id] || {};
   return page(a, `<div class="bg" style="background:radial-gradient(circle at 68% 45%,#ffd34d,#ffb21c 38%,#e07d00 90%)"></div>${rays(r, 740, 480, "#fff3c4", 72, 330, 0.75)}${shards([["0,0 470,0 250,1080 0,1080", "#14198a"], ["0,0 300,0 90,1080 0,1080", "#1b2fe8"]])}${dots("#1a100055", "linear-gradient(300deg,#000,transparent 40%)")}
-    <img class="p" src="${a.img(id, "hero")}" style="right:10px;top:36px;width:640px;height:1010px;object-position:60% 100%;filter:drop-shadow(-16px 12px 0 #050b2488)"><img class="badge" src="${a.logo}" style="left:44px;top:40px">
+    <img class="p" src="${a.img(id, starPose(V, m, p, a))}" style="right:10px;top:36px;width:640px;height:1010px;object-position:60% 100%;filter:drop-shadow(-16px 12px 0 #050b2488)"><img class="badge" src="${a.logo}" style="left:44px;top:40px">
     <div class="abs" style="left:44px;top:226px;width:520px"><div class="t sk" style="font-size:86px">Homme<br>du match</div><div style="height:22px"></div>${fit(esc(p.name), 230, 540, 230, "sk head")}</div>
     <div class="abs" style="left:0;bottom:44px;width:560px;padding:26px 60px 28px 44px;display:grid;gap:14px;background:#050b24;clip-path:polygon(0 0,100% 0,91% 100%,0 100%)">${s.g || s.a ? `<div class="t" style="font-size:66px">${[s.g && `${s.g} but${s.g > 1 ? "s" : ""}`, s.a && `${s.a} passe${s.a > 1 ? "s" : ""}`].filter(Boolean).join(", ")}</div>` : ""}<div style="font-size:36px">${votes} voix sur ${total}</div><div style="font-size:32px;line-height:1.3">${{ V: "Victoire", N: "Match nul", D: "Défaite" }[m.res]} ${m.gf}-${m.ga}<br>contre ${esc(m.opp)}</div></div>`, "--s:#1b2fe8");
 }

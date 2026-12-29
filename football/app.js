@@ -251,6 +251,7 @@ function cupsView() {
     + (cards.length ? `<p class="small muted span">Les prochaines coupes apparaissent ici dès que la FSGT publie le calendrier.</p>` : `<p class="card span">Pas de coupe cette saison pour l'instant.</p>`);
 }
 const played = (p, l) => l.filter((m) => m.res && (m.presence.yes.includes(p) || m.stats[p]));
+const stars = (p, l) => l.filter((m) => m.motm?.ids.includes(p)).length;
 const total = (p, l, k) => l.reduce((a, m) => a + (m.stats[p]?.[k] || 0), 0);
 function statsView() {
   const list = V.matches.filter((m) => statType === "all" || m.type === statType), done = list.filter((m) => m.res);
@@ -259,8 +260,8 @@ function statsView() {
   const sum = (k) => done.reduce((a, m) => a + m[k], 0), n = done.length, best = [...done].sort((a, b) => b.gf - b.ga - (a.gf - a.ga))[0];
   const line = (a, b) => `<div class="row two"><span class="t">${a}</span><span class="num">${b}</span></div>`, avg = (k) => (sum(k) / n).toFixed(1).replace(".", ",");
   const rows = V.players.map((p) => ({ p, m: played(p.id, done).length, g: total(p.id, done, "g"), a: total(p.id, done, "a") })).sort((x, y) => y.g - x.g || y.a - x.a || y.m - x.m || byName(x.p, y.p));
-  const any = rows.some((r) => r.m || r.g || r.a);
-  return bar + `<section class="card flush">${head("Joueurs")}${any ? `<div class="tablewrap"><table><thead><tr><th></th><th>Joueur</th><th>Matchs</th><th>Buts</th><th>Passes</th></tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.p.id === me ? "us" : ""}"><td>${i + 1}</td><td>${esc(r.p.name)}</td><td>${r.m}</td><td class="pts">${r.g}</td><td>${r.a}</td></tr>`).join("")}</tbody></table></div>`
+  const any = rows.some((r) => r.m || r.g || r.a), voted = done.some((m) => m.motm);
+  return bar + `<section class="card flush">${head("Joueurs")}${any ? `<div class="tablewrap"><table><thead><tr><th></th><th>Joueur</th><th>Matchs</th><th>Buts</th><th>Passes</th>${voted ? `<th aria-label="Homme du match" title="Homme du match">⭐</th>` : ""}</tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.p.id === me ? "us" : ""}"><td>${i + 1}</td><td>${esc(r.p.name)}</td><td>${r.m}</td><td class="pts">${r.g}</td><td>${r.a}</td>${voted ? `<td>${stars(r.p.id, done)}</td>` : ""}</tr>`).join("")}</tbody></table></div>`
       : `<p class="empty">Buts, passes et présences apparaissent ici dès qu'ils sont saisis après un match.</p>`}</section>
     ${presenceCards(list)}
     <section class="card flush">${head("L'équipe")}${line("Matchs joués", n)}${line("Bilan", record(done))}${line("Buts marqués par match", avg("gf"))}${line("Buts encaissés par match", avg("ga"))}
@@ -486,6 +487,7 @@ function gameSheet(key) {
     <p>${esc(longDay(m.date))}, ${m.home ? "à domicile" : "à l'extérieur"}</p>
     ${m.res ? `<div class="count">${m.gf}-${m.ga} <small>${{ V: "Victoire", N: "Match nul", D: "Défaite" }[m.res]}${m.ff ? " par forfait" : ""}</small></div>` : `<div class="times"><span><small>Rendez-vous</small>${esc(m.rdv ? hour(m.rdv) : "–")}</span><span><small>Coup d'envoi</small>${esc(m.time ? hour(m.time) : "–")}</span></div>`}
     ${who("g") ? `<div><div class="lab">Buts</div>${esc(who("g"))}</div>` : ""}${who("a") ? `<div><div class="lab">Passes décisives</div>${esc(who("a"))}</div>` : ""}
+    ${m.motm ? `<div><div class="lab">${m.motm.ids.length > 1 ? "Hommes du match" : "Homme du match"}</div>⭐ ${esc(m.motm.ids.map((x) => V.names[x] || x).join(", "))} <span class="muted">(${m.motm.votes} voix${m.motm.ids.length > 1 ? " chacun" : ""} sur ${m.motm.total})</span></div>` : ""}
     ${DB && m.res && !m.ff ? `<button class="btn gold" data-act="edit-stats" data-key="${esc(key)}">${goals ? `Buts et passes (${goals}/${m.gf} buts attribués)` : "Saisir les buts et les passes"}</button>` : ""}
     ${opp ? `<div class="kitline"><span>${opp.rank}<sup>e</sup>, ${opp.pts} pts</span>${form(opp.form)}</div>` : ""}
     <button class="link" data-team="${esc(m.opp_id)}">Matchs et stats de ${esc(m.opp)}</button>
@@ -533,7 +535,7 @@ function playerSheet(id) {
   const p = player(id), done = V.matches.filter((m) => m.res);
   const line = (l, v) => `<div class="row two" style="padding-inline:0"><span class="t">${l}</span><span>${v}</span></div>`, st = (ok, a, b) => `<span class="st${ok ? " ok" : ""}">${ok ? a : b}</span>`;
   sheet(`${esc(p.name)} <span class="muted">${esc(p.gk ? p.gk_number : p.number ?? "")}</span>`, `${V.portraits?.files[p.id] ? face(p, "big") : ""}<p>${esc(POS[p.position] || p.position)}${p.gk && p.number ? `, n° ${esc(p.number)} dans le champ` : ""}</p>
-    <div>${line("Matchs joués", played(id, done).length)}${line("Buts", total(id, done, "g"))}${line("Passes décisives", total(id, done, "a"))}
+    <div>${line("Matchs joués", played(id, done).length)}${line("Buts", total(id, done, "g"))}${line("Passes décisives", total(id, done, "a"))}${stars(id, done) ? line("Homme du match", `⭐ ${stars(id, done)}`) : ""}
     ${line("Cotisation", st(p.paid, "À jour", "En attente"))}${line("Licence", st(p.licence, "Validée", "En attente"))}${line("Équipement", `<span class="st k-${p.kit.status}">${KIT_STATUS.find((s) => s[0] === p.kit.status)[1]}</span>`)}</div>
     ${V.tournaments.filter((t) => !tourOver(t) && t.participants.includes(id)).map((t) => `<div><div class="lab">${esc(t.name)}</div>${t.items.filter((i) => i.per_player).map((i) => line(esc(i.label), st(i.done_by.includes(id), "Fait", "En attente"))).join("") || line("Participant", st(true, "Oui", ""))}</div>`).join("")}`);
 }
