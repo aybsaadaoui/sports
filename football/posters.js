@@ -89,6 +89,8 @@ export function lineupPoster(V, m, a, spots) {
       <div><div class="t" style="font-size:42px;margin-bottom:12px">Remplaçants</div>${L.bench.map((id) => P(id)).map((p) => `<div style="display:grid;grid-template-columns:76px 1fr;gap:13px;align-items:center;margin-bottom:18px">${face(p, p.gk ? 0 : 1, 72)}<span class="t" style="font-size:37px;line-height:1">${esc(p.name)}</span></div>`).join("")}</div></div>`).replace("Le onze de départ", L.size === 8 ? "Le huit de départ" : "Le sept de départ");
 }
 
+const KEEP_RIGHT = ["elias-celebrate2", "ziad-celebrate2"];          // on the left, the club badge would hide the face or the hands (worst first)
+const UPSIDE_DOWN = ["mouty-celebrate2"];                     // the face is at the bottom: show the whole figure above the headline
 const scorers = (V, m, k) => Object.entries(m.stats || {}).filter(([, s]) => s[k]).sort((x, y) => y[1][k] - x[1][k]).map(([id, s]) => `${V.names[id]}${s[k] > 1 ? ` ×${s[k]}` : ""}`).join(", ");
 export function resultPoster(V, m, a, { rank = null } = {}) {
   const r = rng(m.key + "result"), here = m.presence.yes.map((id) => V.players.find((p) => p.id === id)).filter(Boolean), list = here.length ? here : V.players;
@@ -101,13 +103,16 @@ export function resultPoster(V, m, a, { rank = null } = {}) {
   const im = (p, pose, st) => `<img class="p" src="${a.img(p.id, pose)}" style="${st}">`, badge = `<img class="badge" src="${a.logo}" style="left:40px;top:36px">`;
   if (m.res === "V") {                                   // two or three panels, one celebration each, in the club blue, yellow and grey (no light blue: the user does not want it)
     const word = gap >= 4 ? pick(["Quelle démo !", "Festival !", "Carton plein !"], r) : gap === 1 ? pick(["À l'arraché !", "Ça passe !"], r) : pick(["Victoire !", "On l'a fait !"], r);
-    const size = (p) => a.ratio(p.id, "celebrate"), trio = who.length > 2 && who.reduce((x, p) => x + size(p), 0) < 1.62, on = trio ? [who[1], who[0], who[2]] : who.slice(0, 2);      // wide gestures need room: two panels
+    // two celebrations per player, taking turns from one victory to the next
+    const win = V.matches.filter((x) => x.res === "V").findIndex((x) => x.key === m.key), cel = (p) => ((win + V.players.indexOf(p)) % 2 && a.has?.(p.id, "celebrate2") ? "celebrate2" : "celebrate"), flip = (p) => UPSIDE_DOWN.includes(`${p.id}-${cel(p)}`);
+    const size = (p) => a.ratio(p.id, cel(p)), trio = who.length > 2 && who.reduce((x, p) => x + size(p), 0) < 1.62, on = trio ? [who[1], who[0], who[2]] : who.slice(0, 2);      // wide gestures need room: two panels
+    const bad = (p) => { const i = KEEP_RIGHT.indexOf(`${p.id}-${cel(p)}`); return i < 0 ? 9 : i; }, z = on.length - 1; if (bad(on[0]) < bad(on[z])) [on[0], on[z]] = [on[z], on[0]];
     const Y = "#ffb21c", B = "#1b2fe8", G = "#6a748f", tint = trio ? pick([[B, Y, G], [G, Y, B], [Y, B, G], [G, B, Y]], r) : pick([[Y, B], [B, Y], [G, Y], [Y, G]], r), share = on.map((p) => Math.min(0.72, Math.max(0.46, size(p)))), all = share.reduce((x, y) => x + y, 0), X = [0]; share.forEach((s, k) => X.push(X[k] + (1080 * s) / all));
     const edge = (k) => (k === 0 ? [-60, -60] : k === on.length ? [1140, 1140] : [X[k] + 42, X[k] - 42]), H = 705;
-    return page(a, `<div class="bg" style="background:#050b24"></div>${on.map((p, k) => { const [t0, b0] = edge(k), [t1, b1] = edge(k + 1), w = X[k + 1] - X[k], c = (X[k] + X[k + 1]) / 2, iw = Math.min(w * 1.06, 1000 * size(p)), s = m.stats?.[p.id] || {}, g = s.g ? `${s.g} but${s.g > 1 ? "s" : ""}` : s.a ? `${s.a} passe${s.a > 1 ? "s" : ""}` : "";
+    return page(a, `<div class="bg" style="background:#050b24"></div>${on.map((p, k) => { const [t0, b0] = edge(k), [t1, b1] = edge(k + 1), w = X[k + 1] - X[k], c = (X[k] + X[k + 1]) / 2, iw = flip(p) ? 560 * size(p) : Math.min(w * 1.06, 1000 * size(p)), s = m.stats?.[p.id] || {}, g = s.g ? `${s.g} but${s.g > 1 ? "s" : ""}` : s.a ? `${s.a} passe${s.a > 1 ? "s" : ""}` : "";
       return `<div class="bg" style="clip-path:polygon(${t0 + 6}px 0,${t1 - 6}px 0,${b1 - 6}px ${H}px,${b0 + 6}px ${H}px)"><div class="bg" style="background:${tint[k]}"></div>${rays(r, c, 330, tint[k] === B ? "#5a72ff" : tint[k] === G ? "#9aa5c2" : "#fff", 64, 230, 0.55)}${dots(tint[k] === Y ? "#14198a26" : "#ffffff2e", "linear-gradient(0deg,#000,transparent 62%)")}
-        <img class="abs" src="${a.img(p.id, "celebrate")}" style="left:${c - iw / 2}px;top:${Math.max(22, 330 - iw / size(p) / 2)}px;width:${iw}px;filter:drop-shadow(0 0 0 #fff) drop-shadow(10px 12px 0 #050b2455)"></div>
-        <div class="abs" style="left:${c - 170}px;width:340px;top:448px;text-align:center"><span class="t" style="display:inline-block;font-size:46px;line-height:1;background:#050b24;border-radius:8px;padding:6px 14px;white-space:nowrap">${esc(p.name)}${g ? ` <span style="color:#ffb21c">${g}</span>` : ""}</span></div>`; }).join("")}
+        <img class="abs" src="${a.img(p.id, cel(p))}" style="left:${c - iw / 2}px;top:${flip(p) ? 18 : Math.max(22, 330 - iw / size(p) / 2)}px;width:${iw}px;filter:drop-shadow(0 0 0 #fff) drop-shadow(10px 12px 0 #050b2455)"></div>
+        <div class="abs" style="left:${c - 170}px;width:340px;top:${flip(p) ? 158 : 448}px;text-align:center"><span class="t" style="display:inline-block;font-size:46px;line-height:1;background:#050b24;border-radius:8px;padding:6px 14px;white-space:nowrap">${esc(p.name)}${g ? ` <span style="color:#ffb21c">${g}</span>` : ""}</span></div>`; }).join("")}
       ${foot("#050b24")}<img class="badge" src="${a.logo}" style="left:26px;top:24px;width:96px;height:120px"><div class="abs" style="left:30px;right:30px;top:580px;transform:rotate(-2deg);text-align:center">${fit(esc(word), 172, 1020, 160, "sk head")}</div>`);
   }
   if (m.res === "D") {                                   // the captain takes it for the team: nobody is singled out
