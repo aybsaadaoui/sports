@@ -1,5 +1,6 @@
 import { buildView, openView, newCode, codeFrom, migrate, displayName, slug, KIT_STATUS, ANSWERS, kickoffMs, openBytes, FORMATIONS, SQUAD, spotsOf, lineupOf } from "./shared.js";
 import { DEPS, project } from "./idf.js";
+import qrcode from "./qr.js";
 
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -62,7 +63,7 @@ const nameTag = (p, cls, extra = "", after = "") => `<${extra ? "button" : "span
 const meter = (n, t) => `<div class="meter"><i style="width:${t ? Math.round((100 * n) / t) : 0}%"></i></div>`;
 const head = (t, right = "") => `<div class="h"><h2>${t}</h2>${right}</div>`;
 const go = (l) => `<div class="acts"><a class="btn ghost" href="${esc(l.waze)}" target="_blank" rel="noopener">Waze</a><a class="btn ghost" href="${esc(l.maps)}" target="_blank" rel="noopener">Google Maps</a></div>`;
-function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 2600); }
+function toast(m, ms = 2600) { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), ms); }
 
 /* ---------- pages ---------- */
 const PAGES = [
@@ -156,6 +157,8 @@ function formSheet(title, groups, save, danger) {
 }
 
 /* ---------- match, player ---------- */
+// 06 12 34 56 78, +33 6 12 34 56 78 or 0033612345678 -> 33612345678
+function phoneOf(s) { const n = String(s || "").replace(/\(0\)/g, "").replace(/[^\d+]/g, "").replace(/^\+/, "").replace(/^00/, ""); return /^0\d{9}$/.test(n) ? "33" + n.slice(1) : n; }
 function mark(what, id, on) {
   const s = ((DB[what] ||= {})[DB.settings.season] ||= {});
   if (on) s[id] ||= iso(new Date()); else delete s[id];
@@ -425,6 +428,7 @@ function pageSettings() {
     <section class="card flush span">${head("Liens personnels")}<p class="small muted" style="padding:0 16px 12px">Envoie à chacun son lien en message privé. Celui qui a le lien est connecté à sa place.</p>
       ${ps.map((p) => `<div class="row two"><span class="t">${esc(displayName(p))}</span><span class="acts"><button class="btn" data-as="${esc(p.id)}">Voir</button><button class="btn" data-link="${esc(p.id)}">Copier</button><button class="btn" data-renew="${esc(p.id)}">Nouveau</button></span></div>`).join("")}</section>
     ${off.length ? `<section class="card">${head("Anciens joueurs")}<div class="names">${off.map((p) => `<button class="name" data-revive="${esc(p.id)}">${esc(displayName(p))}</button>`).join("")}</div><p class="small muted">Touche un nom pour le réactiver.</p></section>` : ""}
+    <section class="card">${head("Mon téléphone")}<p class="muted">Connecte ton téléphone en scannant un code, sans recopier la clé.</p><button class="btn main" data-act="qr">Connecter mon téléphone</button></section>
     <section class="card">${head("Cet appareil")}<button class="btn bad" data-act="logout">Quitter l'administration</button></section>`;
 }
 function render() {
@@ -505,14 +509,14 @@ function editPlayer(p) {
   const sizes = { options: ["", "XS", "S", "M", "L", "XL", "XXL"].map((s) => [s, s || "–"]) };
   formSheet(isNew ? "Nouveau joueur" : esc(displayName(p)), [
     ["", [["first", "Prénom", "text", p.first], ["last", "Nom", "text", p.last], ["display", "Surnom affiché", "text", p.display], ["position", "Poste", "select", p.position, { options: [["", "–"], ...Object.entries(POS)] }], ["captain", "Capitaine", "check", p.captain]]],
-    ["Licence et cotisation", [["licence", "Numéro de licence", "text", p.licence], ["born", "Date de naissance", "date", p.born], ["lic_ok", `Licence ${esc(S.season)} validée`, "check", lic], ["fee_ok", `Cotisation ${esc(S.season)} payée`, "check", fee]]],
+    ["Licence et cotisation", [["licence", "Numéro de licence", "text", p.licence], ["born", "Date de naissance", "date", p.born], ["phone", "Téléphone WhatsApp", "tel", p.phone, { full: 1 }], ["lic_ok", `Licence ${esc(S.season)} validée`, "check", lic], ["fee_ok", `Cotisation ${esc(S.season)} payée`, "check", fee]]],
     ["Équipement", [["status", "Statut", "select", k.status || "none", { options: KIT_STATUS }], ["missing", "Ce qui manque", "text", k.missing], ["number", "Numéro", "number", k.number], ["print", "Flocage", "text", k.print], ["initials", "Initiales", "text", k.initials], ["jersey", "Taille maillots", "select", k.jersey, sizes], ["shorts", "Taille short", "select", k.shorts, sizes], ["track_top", "Haut survêtement", "select", k.track_top, sizes], ["track_bottom", "Bas survêtement", "select", k.track_bottom, sizes],
       ["note", "Remarque (visible par toi seul)", "text", k.note, { full: 1 }], ["is_gk", "Gardien (maillot vert en plus)", "check", g],
       ...(g ? [["gk_number", "Numéro gardien", "number", g.number], ["gk_jersey", "Taille gardien", "select", g.jersey, sizes]] : [])]],
   ], (d) => {
     if (!d.first.trim()) return toast("Le prénom est obligatoire");
     if (isNew) { let id = slug(d.first), n = 2; while (DB.players.some((x) => x.id === id)) id = `${slug(d.first)}-${n++}`; p.id = id; p.active = true; p.code = newCode(); DB.players.push(p); }
-    Object.assign(p, { first: d.first.trim(), last: d.last.trim().toUpperCase(), display: d.display.trim() || undefined, position: d.position, captain: d.captain, licence: d.licence.trim(), born: d.born });
+    Object.assign(p, { first: d.first.trim(), last: d.last.trim().toUpperCase(), display: d.display.trim() || undefined, position: d.position, captain: d.captain, licence: d.licence.trim(), born: d.born, phone: phoneOf(d.phone) || undefined });
     p.kit = { ...k, number: d.number === "" ? null : +d.number, print: d.print, initials: d.initials, jersey: d.jersey, shorts: d.shorts, track_top: d.track_top, track_bottom: d.track_bottom, note: d.note, status: d.status, missing: d.status === "partial" ? d.missing.trim() : "" };
     p.kit_gk = d.is_gk ? { print: d.print, ...(g || {}), number: d.gk_number === undefined ? 1 : d.gk_number === "" ? null : +d.gk_number, jersey: d.gk_jersey ?? d.jersey } : undefined;
     mark("licences", p.id, d.lic_ok); mark("fees", p.id, d.fee_ok);
@@ -551,10 +555,21 @@ const b64dec = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\
 const b64enc = (s) => { let o = ""; for (const x of new TextEncoder().encode(s)) o += String.fromCharCode(x); return btoa(o); };
 const DATA = "football/data";              // folder in the private repo
 async function gh(path, opts = {}) {
-  const base = LOCAL && admin.token === "local" ? "/api" : `https://api.github.com/repos/${admin.repo}`;
+  const base = LOCAL && ["local", "readonly"].includes(admin.token) ? "/api" : `https://api.github.com/repos/${admin.repo}`;
   const r = await fetch(base + path, { cache: "no-store", ...opts, headers: { Authorization: `Bearer ${admin.token}`, Accept: "application/vnd.github+json" } });
   if (!r.ok) throw Object.assign(new Error(r.status === 401 ? "Clé refusée" : r.status === 404 ? "Données introuvables avec cette clé" : `Erreur GitHub ${r.status}`), { status: r.status });
   return r.json();
+}
+// A key may be able to read but not to save. Asking to replace a version that does not exist tells which: nothing is ever written.
+async function canSave() {
+  const r = await fetch((LOCAL && ["local", "readonly"].includes(admin.token) ? "/api" : `https://api.github.com/repos/${admin.repo}`) + `/contents/${DATA}/db.json`, { method: "PUT", headers: { Authorization: `Bearer ${admin.token}`, Accept: "application/vnd.github+json" }, body: JSON.stringify({ message: "test", content: "e30=", sha: "0".repeat(40) }) });
+  return r.status === 409 || r.status === 422;
+}
+const READONLY = "Cette clé peut lire mais pas enregistrer. Utilise « court robot phone », ou connecte ce téléphone depuis ton ordinateur (Réglages).";
+async function enter(repo, token) {              // connects as admin only with a key that can save
+  admin = { repo, token };
+  try { await loadAdmin(); if (!await canSave()) throw new Error(READONLY); admin.ok = true; store.set("admin", JSON.stringify(admin)); }
+  catch (e) { admin = null; DB = null; store.set("admin", null); throw e; }
 }
 async function loadAdmin() {
   const [d, l] = await Promise.all([gh(`/contents/${DATA}/db.json`), gh(`/contents/${DATA}/league.json`)]);
@@ -578,7 +593,7 @@ function save(msg, keepSheet, wait = 700) {
         const j = await gh(`/contents/${DATA}/db.json`, { method: "PUT", body: JSON.stringify({ message: lastMsg, content: b64enc(JSON.stringify(DB, null, 1) + "\n"), sha: dbSha }) });
         dbSha = j.content.sha; if (!due) toast("Enregistré");
       } catch (e) {
-        due = 0; toast(e.status === 409 ? "Modifié ailleurs entre-temps : recommence" : `Pas enregistré : ${e.message}`);
+        due = 0; toast(e.status === 409 ? "Modifié ailleurs entre-temps : recommence" : e.status === 403 ? READONLY : `Pas enregistré : ${e.message}`, 6000);
         try { await loadAdmin(); render(); } catch { /* keep what is on screen */ }
       }
     }
@@ -589,8 +604,7 @@ function save(msg, keepSheet, wait = 700) {
 
 /* ---------- actions ---------- */
 const askAdmin = () => formSheet("Administration", [["", [["repo", "Dépôt privé", "text", admin?.repo || "aybsaadaoui/tcpr-robot", { full: 1 }], ["token", "Clé GitHub", "password", "", { full: 1 }]]]], async (d) => {
-    admin = { repo: d.repo.trim(), token: d.token.trim() };
-    try { await loadAdmin(); store.set("admin", JSON.stringify(admin)); closeSheet(); render(); } catch (e) { admin = null; toast(e.message); }
+    try { await enter(d.repo.trim(), d.token.trim()); closeSheet(); render(); } catch (e) { toast(e.message, 7000); }
   });
 
 const ACT = {
@@ -598,10 +612,14 @@ const ACT = {
   danger: (b) => { if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Toucher encore pour confirmer"; return; } onSave.danger(); },
   admin: async () => {
     // same address as the tennis app: if its key is on this phone, use it instead of asking again
-    try { const s = JSON.parse(localStorage.getItem("tcpr-robot-settings") || "{}"); if (s.token) { admin = { repo: s.repo, token: s.token }; await loadAdmin(); store.set("admin", JSON.stringify(admin)); location.hash ? ACT["as-admin"]() : render(); return; } } catch { admin = null; }
+    try { const s = JSON.parse(localStorage.getItem("tcpr-robot-settings") || "{}"); if (s.token) { await enter(s.repo, s.token); location.hash ? ACT["as-admin"]() : render(); return; } } catch { admin = null; }
     askAdmin();
   },
-  logout: () => { store.set("admin", null); location.reload(); },
+  qr: () => {
+    const q = qrcode(0, "M"); q.addData(`${location.origin}${location.pathname}#admin-${admin.token}`); q.make();
+    sheet("Connecter mon téléphone", `<div class="qr">${q.createSvgTag({ cellSize: 6, margin: 18, scalable: true })}</div><ol><li>Ouvre l'appareil photo du téléphone et vise ce code.</li><li>Touche le lien qui apparaît : tu es connecté en admin.</li><li>Dans Safari : <b>Partager</b>, puis <b>Sur l'écran d'accueil</b>.</li></ol><p class="err">Ce code donne tous tes droits d'administration. Ne le montre à personne et n'en fais pas de capture d'écran.</p>`);
+  },
+  logout: () => { store.set("admin", null); history.replaceState(null, "", location.pathname); location.reload(); },
   "add-player": () => editPlayer(null),
   "edit-game": (b) => {
     const key = b.dataset.key, m = V.matches.find((x) => x.key === key), g = DB.games[key] || {};
@@ -699,7 +717,12 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet
 
 /* ---------- start ---------- */
 async function start() {
-  const given = codeFrom(location.hash), code = given || (admin ? null : store.get("code"));
+  // the phone link from the QR code. It stays in the address, so the Home Screen icon opens as admin too
+  const key = (location.hash.match(/^#admin-([A-Za-z0-9_]{5,})$/) || [])[1];
+  if (key && key !== admin?.token) { try { await enter("aybsaadaoui/tcpr-robot", key); render(); toast("Téléphone connecté en admin"); return; } catch (e) { toast(e.message, 7000); } }
+  // keys saved before this check existed
+  else if (admin && !admin.ok) { try { await enter(admin.repo, admin.token); } catch (e) { if (e.message === READONLY) toast(READONLY, 9000); else try { admin = JSON.parse(store.get("admin") || "null"); } catch { /* none */ } } }
+  const given = key ? null : codeFrom(location.hash), code = given || (admin ? null : store.get("code"));
   viewAs = !!(admin && given);                      // the admin opened a player's link: show exactly what the player sees
   if (code) {
     try {
