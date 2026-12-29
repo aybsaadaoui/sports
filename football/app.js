@@ -266,6 +266,36 @@ function statsView() {
     <section class="card flush">${head("L'équipe")}${line("Matchs joués", n)}${line("Bilan", record(done))}${line("Buts marqués par match", avg("gf"))}${line("Buts encaissés par match", avg("ga"))}
       ${line("À domicile", record(done.filter((m) => m.home)))}${line("À l'extérieur", record(done.filter((m) => !m.home)))}${best.res === "V" ? line("Plus belle victoire", `${best.gf}-${best.ga} ${esc(best.opp)}`) : ""}</section>`;
 }
+/* ---------- poster preview (admin) ---------- */
+const drawn = {};                               // poster pictures already fetched from the private repo
+async function drawing(name) {
+  if (!drawn[name]) {
+    const base = LOCAL && ["local", "readonly"].includes(admin.token) ? "/api" : `https://api.github.com/repos/${admin.repo}`, r = await fetch(`${base}/contents/football/posters/${name}.webp`, { headers: { Authorization: `Bearer ${admin.token}`, Accept: "application/vnd.github.raw+json" } });
+    if (!r.ok) throw new Error("image introuvable");
+    drawn[name] = URL.createObjectURL(new Blob([await r.arrayBuffer()], { type: "image/webp" }));
+  }
+  return drawn[name];
+}
+async function posterSheet(key) {
+  const P = await import("./posters.js"), m = V.matches.find((x) => x.key === key), now = P.posterChoice(V, m), here = new URL(".", location.href).href.split("#")[0];
+  const sent = Object.entries(WA).find(([box, s]) => s?.games?.[key]?.invite && box === (DB.settings.wa_live ? "live" : "test")), auto = !m.poster;
+  sheet("Affiche du match", `<div class="poster"><p class="muted">Préparation de l'affiche…</p></div>
+    <div class="f"><span>Modèle</span><div class="seg">${P.LAYOUTS.map((l, i) => `<button data-pl="${esc(key)}|${i}" aria-pressed="${now.layout === i}">${l}</button>`).join("")}</div></div>
+    <div class="f"><label for="pstar">Joueur mis en avant</label><select id="pstar" data-star="${esc(key)}">${[...V.players].sort(byName).map((p) => `<option value="${esc(p.id)}" ${p.id === now.star.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>
+    ${auto ? `<p class="small muted">Choix automatique : chaque match change de modèle et de joueur.</p>` : `<button class="link" data-act="poster-auto" data-key="${esc(key)}">Revenir au choix automatique</button>`}
+    <p class="small muted">${sent ? "Cette affiche est déjà partie : un changement ne la renverra pas." : `Envoi prévu 5 jours avant le match, à 18h${DB.settings.wa_live ? "" : " (test, au robot seulement)"}.`}</p>`);
+  try {
+    const used = new Set(), a = { img: (id, pose) => { used.add(`${id}-${pose}`); return `@@${id}-${pose}@@`; }, logo: here + "logo-512.png", font: (f) => `${here}fonts/${f}` };
+    let html = P.matchPoster(V, m, a); for (const n of used) html = html.replaceAll(`@@${n}@@`, await drawing(n));
+    const box = document.querySelector("#sheet .poster"); if (!box) return;                   // closed meanwhile
+    const f = document.createElement("iframe"); f.title = "Aperçu de l'affiche"; f.srcdoc = html; f.style.transform = `scale(${box.clientWidth / 1080})`; box.replaceChildren(f);
+  } catch (e) { const box = document.querySelector("#sheet .poster"); if (box) box.innerHTML = `<p class="muted">Aperçu impossible : ${esc(e.message)}</p>`; }
+}
+function choosePoster(key, change) {
+  const g = game(key), top = $("#sheet").scrollTop; g.poster = change ? { ...(g.poster || {}), ...change } : undefined;
+  save("Affiche du match", true, 1500); posterSheet(key).then(() => { $("#sheet").scrollTop = top; });
+}
+
 /* ---------- lineup on the pitch ---------- */
 let lineKey = null, pick = null;                // pick: { spot } or { pid } waiting for the second tap
 const kitOf = (m) => m.jersey || "home";
@@ -465,6 +495,7 @@ function gameSheet(key) {
       : m.jersey ? `<div class="kitline"><span class="kt ${m.jersey}">${jersey("", m.jersey)}</span>${esc(JERSEY[m.jersey])}, short bleu</div>` : ""}
     ${m.lineup ? `<div class="h"><h2>Composition</h2><span class="muted">${m.lineup.formation}${m.lineup.shown || m.res ? "" : ", brouillon"}</span></div>${pitch(m)}${bench(m)}` : ""}
     ${DB && P.yes.length ? `<button class="btn gold" data-lineup="${esc(key)}">${m.lineup ? "Modifier la composition" : "Faire la composition"}</button>` : ""}
+    ${DB && !m.res ? `<button class="btn" data-act="poster" data-key="${esc(key)}">Voir et choisir l'affiche</button>` : ""}
     ${group("Présents", P.yes, "ok")}${m.waiting.length ? group("Liste d'attente", m.waiting, "wait") + `<p class="small muted">${SQUAD} joueurs maximum par match : les premiers à répondre jouent.</p>` : ""}${group("Peut-être", P.maybe, "")}${group("Absents", P.no, "no")}${m.res && !P.yes.length && !DB ? "" : group(m.res ? "Présence non saisie" : "Sans réponse", none, "wait")}
     ${DB ? `<p class="small muted">Touche un nom pour changer sa réponse : présent, absent, sans réponse.</p><button class="btn" data-act="${m.own ? "edit-friendly" : "edit-game"}" data-key="${esc(key)}">${m.own ? "Modifier le match ou le score" : daysTo(m.date) <= 0 ? "Saisir le score, modifier l'heure ou la note" : "Modifier l'heure, le rendez-vous, le lieu ou la note"}</button>` : ""}`);
 }
@@ -645,6 +676,8 @@ const ACT = {
   "edit-stats": (b) => editStats(b.dataset.key),
   "add-friendly": () => editFriendly(null),
   "edit-friendly": (b) => editFriendly(b.dataset.key),
+  poster: (b) => posterSheet(b.dataset.key),
+  "poster-auto": (b) => choosePoster(b.dataset.key, null),
   "line-auto": () => lineupAuto(),
   "line-clear": () => { const l = lineDb(); l.spots = []; pick = anchor = null; lineSaved("Composition vidée"); },
   "line-out": () => { const l = lineDb(); l.spots[pick.spot] = null; pick = anchor = null; lineSaved("Composition"); },
@@ -672,7 +705,7 @@ const game = (key) => ((DB.games ||= {})[key] ||= {});
 
 document.addEventListener("click", (e) => {
   if (e.target.id === "scrim") return closeSheet();
-  const b = e.target.closest("[data-page],[data-mt],[data-game],[data-player],[data-act],[data-fee],[data-lic],[data-pres],[data-jersey],[data-item],[data-cost],[data-venue],[data-link],[data-renew],[data-as],[data-revive],[data-team],[data-tour],[data-cal],[data-mo],[data-round],[data-st],[data-step],[data-zone],[data-spot],[data-lineup],[data-size],[data-form],[data-ls],[data-lp],[data-lj],[data-did]");
+  const b = e.target.closest("[data-page],[data-mt],[data-game],[data-player],[data-act],[data-fee],[data-lic],[data-pres],[data-jersey],[data-item],[data-cost],[data-venue],[data-link],[data-renew],[data-as],[data-revive],[data-team],[data-tour],[data-cal],[data-mo],[data-round],[data-st],[data-step],[data-zone],[data-spot],[data-lineup],[data-size],[data-form],[data-ls],[data-lp],[data-lj],[data-did],[data-pl]");
   if (!b) return;
   const d = b.dataset;
   if (d.mt) matchTab = d.mt;
@@ -705,6 +738,7 @@ document.addEventListener("click", (e) => {
     save(`Présence ${nm(id)}`, true); return gameSheet(key);
   }
   if (d.jersey !== undefined) { const [key, j] = d.jersey.split("|"); game(key).jersey = j || null; save("Couleur du maillot", true); return gameSheet(key); }
+  if (d.pl) { const [key, l] = d.pl.split("|"); return choosePoster(key, { layout: +l }); }
   if (d.did) { const [x, id] = d.did.split("|"), i = tourDb().items[+x], l = (i.done_by ||= []); i.done_by = l.includes(id) ? l.filter((y) => y !== id) : [...l, id]; return save(`${tourDb().name}, ${i.label} : ${nm(id)}`, true); }
   if (d.item) return editItem(+d.item);
   if (d.cost) return editCost(+d.cost);
@@ -718,6 +752,7 @@ document.addEventListener("click", (e) => {
   }
 });
 document.addEventListener("change", (e) => {
+  if (e.target.dataset?.star && DB) return choosePoster(e.target.dataset.star, { star: e.target.value });
   const id = e.target.dataset?.who, p = id && e.target.value && DB?.players.find((x) => x.id === e.target.value); if (!p) return;
   p.wa = [...new Set([...(p.wa || []), id])]; save(`Votes WhatsApp de ${displayName(p)}`);
 });

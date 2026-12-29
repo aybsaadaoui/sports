@@ -265,3 +265,5 @@ table.kit td:nth-child(3),table.kit th:nth-child(3){text-align:left}
 .sheet ol{margin:0;padding-left:22px;display:grid;gap:7px}
 .step1 .who{padding:0 16px 14px 58px;display:grid;gap:9px;justify-items:start}
 .fields>p.full{grid-column:1/-1;margin-top:-6px}.sheet h2 .link{font:600 15px var(--body);text-transform:none;margin-left:10px}
+.poster{position:relative;width:100%;aspect-ratio:1;border-radius:12px;overflow:hidden;background:var(--panel-2);display:grid;place-items:center}
+.poster iframe{position:absolute;left:0;top:0;width:1080px;height:1080px;border:0;transform-origin:0 0;pointer-events:none}
