@@ -466,7 +466,7 @@ function gameSheet(key) {
     ${m.lineup ? `<div class="h"><h2>Composition</h2><span class="muted">${m.lineup.formation}${m.lineup.shown || m.res ? "" : ", brouillon"}</span></div>${pitch(m)}${bench(m)}` : ""}
     ${DB && P.yes.length ? `<button class="btn gold" data-lineup="${esc(key)}">${m.lineup ? "Modifier la composition" : "Faire la composition"}</button>` : ""}
     ${group("Présents", P.yes, "ok")}${m.waiting.length ? group("Liste d'attente", m.waiting, "wait") + `<p class="small muted">${SQUAD} joueurs maximum par match : les premiers à répondre jouent.</p>` : ""}${group("Peut-être", P.maybe, "")}${group("Absents", P.no, "no")}${m.res && !P.yes.length && !DB ? "" : group(m.res ? "Présence non saisie" : "Sans réponse", none, "wait")}
-    ${DB ? `<p class="small muted">Touche un nom pour changer sa réponse : présent, absent, peut-être.</p><button class="btn" data-act="${m.own ? "edit-friendly" : "edit-game"}" data-key="${esc(key)}">${m.own ? "Modifier le match ou le score" : daysTo(m.date) <= 0 ? "Saisir le score, modifier l'heure ou la note" : "Modifier l'heure, le rendez-vous, le lieu ou la note"}</button>` : ""}`);
+    ${DB ? `<p class="small muted">Touche un nom pour changer sa réponse : présent, absent, sans réponse.</p><button class="btn" data-act="${m.own ? "edit-friendly" : "edit-game"}" data-key="${esc(key)}">${m.own ? "Modifier le match ou le score" : daysTo(m.date) <= 0 ? "Saisir le score, modifier l'heure ou la note" : "Modifier l'heure, le rendez-vous, le lieu ou la note"}</button>` : ""}`);
 }
 function editStats(key) {
   const m = V.matches.find((x) => x.key === key), g = game(key);
@@ -697,7 +697,7 @@ document.addEventListener("click", (e) => {
   if (d.lic) { const p = player(d.lic); mark("licences", p.id, !p.licence); return save(`Licence ${p.name} : ${p.licence ? "en attente" : "validée"}`); }
   if (d.pres) {
     const [key, id] = d.pres.split("|"), g = game(key), P = (g.presence ||= {}), pr = V.matches.find((x) => x.key === key), cur = [...pr.presence.yes, ...pr.waiting].includes(id) ? "yes" : ["no", "maybe"].find((k) => pr.presence[k].includes(id));      // what the screen shows, votes included
-    const nxt = { undefined: "yes", yes: "no", no: "maybe", maybe: "none" }[cur], voted = Object.values(WA).some((b) => Object.keys(b?.votes?.[key] || {}).length);
+    const nxt = { undefined: "yes", yes: "no", no: "none", maybe: "yes" }[cur], voted = Object.values(WA).some((b) => Object.keys(b?.votes?.[key] || {}).length);
     if (nxt !== "none" || voted) P[id] = nxt; else delete P[id];
     // before kick-off, remember when the answer was given (the last change counts)
     const m = V.matches.find((x) => x.key === key), now = Date.now();
