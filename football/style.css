@@ -230,3 +230,12 @@ table.kit td:nth-child(3),table.kit th:nth-child(3){text-align:left}
 .kt{flex:none;width:66px;height:66px;border-radius:12px;display:grid;place-items:center;background:#050b24}
 .kt.home{background:#fff}
 .kitline .kt svg{width:54px;height:54px}
+
+/* anime portraits: a light tile, so the blue kit stands out */
+.pl{padding:0 0 12px;overflow:hidden}
+.face{display:block;width:100%;aspect-ratio:1;margin-bottom:8px;position:relative;overflow:hidden;background:linear-gradient(118deg,#fff 0 34%,#a9c0ff 34.2% 66%,#dfe8ff 66.2%)}
+.face img{position:absolute;inset:6% 0 0;width:100%;height:94%;object-fit:contain;object-position:bottom}
+.pl .face svg{position:absolute;inset:14%;width:72%;height:72%;margin:0}
+.pl b i{font-style:normal;color:var(--gold)}
+.pl b,.pl>span:not(.face){padding-inline:8px}
+.face.big{width:min(260px,72%);margin:0 auto;border-radius:14px}

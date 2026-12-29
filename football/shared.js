@@ -156,6 +156,14 @@ async function enc(key, bytes) {
 const dec = async (key, o) => new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(o.iv) }, key, unb64(o.ct)));
 const aes = (raw) => crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt", "decrypt"]);
 
+// Portraits: their own lasting key, so the pictures are not encrypted and uploaded again at every update.
+export const newKey = () => b64(crypto.getRandomValues(new Uint8Array(32)));
+export async function sealBytes(key, bytes) {
+  const iv = crypto.getRandomValues(new Uint8Array(12)), ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, await aes(unb64(key)), bytes)), out = new Uint8Array(12 + ct.length);
+  out.set(iv); out.set(ct, 12); return out;
+}
+export const openBytes = async (key, b) => new Uint8Array(await crypto.subtle.decrypt({ name: "AES-GCM", iv: b.slice(0, 12) }, await aes(unb64(key)), b.slice(12)));
+
 // A fresh data key each time: a player removed or given a new code cannot open later versions.
 export async function sealView(view, players) {
   const raw = crypto.getRandomValues(new Uint8Array(32));

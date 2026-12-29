@@ -1,4 +1,4 @@
-import { buildView, openView, newCode, codeFrom, migrate, displayName, slug, KIT_STATUS, ANSWERS, kickoffMs } from "./shared.js";
+import { buildView, openView, newCode, codeFrom, migrate, displayName, slug, KIT_STATUS, ANSWERS, kickoffMs, openBytes } from "./shared.js";
 import { DEPS, project } from "./idf.js";
 
 const $ = (s) => document.querySelector(s);
@@ -41,6 +41,20 @@ function jersey(num, kind = "home") {
     ${kind === "away" ? `<path d="M28 6c8 13 36 13 44 0l3 3C64 23 36 23 25 9zM9 36l19-7 1 6-19 8zM91 36l-19-7-1 6 19 8z" fill="${c[3]}"/>` : ""}</g>
     <text x="50" y="68" text-anchor="middle" font-family="Saira Extra Condensed,Arial Narrow,sans-serif" font-weight="800" font-size="42" fill="${c[2]}">${esc(num ?? "")}</text>${kind === "tbd" ? `<path d="${body}" fill="none" stroke="#fff" stroke-width="5" stroke-dasharray="9 6"/>` : ""}</svg>`;
 }
+/* portraits: encrypted files, opened on this phone; the jersey shows until then, or if there is none */
+const faces = {};                          // player id -> picture address, or null when it could not be opened
+const face = (p, cls = "") => `<span class="face ${cls}" data-face="${esc(p.id)}">${faces[p.id] ? `<img src="${faces[p.id]}" alt="">` : jersey(p.gk ? p.gk_number : p.number, p.gk ? "gk" : "home")}</span>`;
+async function loadFaces() {
+  const ph = V?.portraits; if (!ph) return;
+  await Promise.all([...new Set([...document.querySelectorAll("[data-face]")].map((e) => e.dataset.face))].filter((id) => ph.files[id] && faces[id] === undefined).map(async (id) => {
+    faces[id] = null;
+    try {
+      const r = await fetch(`p/${ph.files[id]}.bin`); if (!r.ok) throw new Error(r.status);
+      faces[id] = URL.createObjectURL(new Blob([await openBytes(ph.key, new Uint8Array(await r.arrayBuffer()))], { type: "image/webp" }));
+      for (const e of document.querySelectorAll(`[data-face="${CSS.escape(id)}"]`)) e.innerHTML = `<img src="${faces[id]}" alt="">`;
+    } catch { faces[id] = undefined; /* try again next time */ }
+  }));
+}
 const JERSEY = { home: "Maillot bleu", away: "Maillot blanc" };
 const tick = `<svg viewBox="0 0 24 24"><path d="m5 13 5 5 9-11"/></svg>`;
 const form = (f) => `<span class="form" aria-label="Derniers résultats">${f.map((r) => `<i class="${r}">${r}</i>`).join("")}</span>`;
@@ -66,7 +80,7 @@ const when = (t) => (t ? new Date(t).toLocaleString("fr-FR", { day: "numeric", m
 function pageSquad() {
   const list = [...V.players].sort((a, b) => (b.gk - a.gk) || (a.number ?? 99) - (b.number ?? 99));
   return `<div class="h span"><h2>Équipe</h2>${DB ? `<button class="btn gold" data-act="add-player">Ajouter un joueur</button>` : `<span class="muted">${list.length} joueurs</span>`}</div>
-    <div class="squad span">${list.map((p) => `<button class="pl${p.id === me ? " me" : ""}" data-player="${esc(p.id)}">${jersey(p.gk ? p.gk_number : p.number, p.gk ? "gk" : "home")}<b>${esc(p.name)}</b>
+    <div class="squad span">${list.map((p) => `<button class="pl${p.id === me ? " me" : ""}" data-player="${esc(p.id)}">${face(p)}<b>${esc(p.name)} <i>${esc(p.gk ? p.gk_number : p.number ?? "")}</i></b>
       <span>${esc(POS[p.position] || p.position || "Poste à définir")}</span>${p.captain ? `<span class="cap">Capitaine</span>` : ""}</button>`).join("")}</div>`;
 }
 const POS = { "Goalkeeper": "Gardien", "Right back": "Arrière droit", "Left back": "Arrière gauche", "Center back": "Défenseur central", "Midfielder": "Milieu", "Forward": "Attaquant" };
@@ -123,6 +137,7 @@ function locked() {
 let onSave = null;
 function sheet(title, body) {
   $("#sheet").innerHTML = `<div class="h"><h2>${title}</h2><button data-act="close" aria-label="Fermer">×</button></div>${body}`;
+  loadFaces();
   $("#sheet").classList.add("on"); $("#scrim").classList.add("on"); $("#sheet").scrollTop = 0;
 }
 function closeSheet() { $("#sheet").classList.remove("on"); $("#scrim").classList.remove("on"); onSave = null; }
@@ -347,6 +362,7 @@ function render() {
   $("#nav").innerHTML = PAGES.map(([k, l, i]) => `<button data-page="${k}" ${k === (SUB[page] || page) ? `aria-current="page"` : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${i}</svg>${l}</button>`).join("");
   main.className = "cols";
   main.innerHTML = ({ home: pageHome, games: pageGames, squad: pageSquad, tour: pageTour, team: pageTeam, more: pageMore, fees: () => feesCard(false), venues: pageVenues, kit: pageKit, settings: DB ? pageSettings : pageMore }[page])();
+  loadFaces();
 }
 function gameSheet(key) {
   const m = V.matches.find((x) => x.key === key), v = V.venues[m.venue], opp = V.table.find((t) => t.id === m.opp_id), P = m.presence;
@@ -401,7 +417,7 @@ function playerSheet(id) {
   if (DB) return editPlayer(DB.players.find((p) => p.id === id));
   const p = player(id), done = V.matches.filter((m) => m.res);
   const line = (l, v) => `<div class="row two" style="padding-inline:0"><span class="t">${l}</span><span>${v}</span></div>`, st = (ok, a, b) => `<span class="st${ok ? " ok" : ""}">${ok ? a : b}</span>`;
-  sheet(`${esc(p.name)} <span class="muted">${esc(p.gk ? p.gk_number : p.number ?? "")}</span>`, `<p>${esc(POS[p.position] || p.position)}${p.captain ? ", capitaine" : ""}${p.gk && p.number ? `, n° ${esc(p.number)} dans le champ` : ""}</p>
+  sheet(`${esc(p.name)} <span class="muted">${esc(p.gk ? p.gk_number : p.number ?? "")}</span>`, `${V.portraits?.files[p.id] ? face(p, "big") : ""}<p>${esc(POS[p.position] || p.position)}${p.captain ? ", capitaine" : ""}${p.gk && p.number ? `, n° ${esc(p.number)} dans le champ` : ""}</p>
     <div>${line("Matchs joués", played(id, done).length)}${line("Buts", total(id, done, "g"))}${line("Passes décisives", total(id, done, "a"))}
     ${line("Cotisation", st(p.paid, "À jour", "En attente"))}${line("Licence", st(p.licence, "Validée", "En attente"))}${line("Équipement", `<span class="st k-${p.kit.status}">${KIT_STATUS.find((s) => s[0] === p.kit.status)[1]}</span>`)}</div>`);
 }
@@ -464,11 +480,15 @@ async function gh(path, opts = {}) {
 }
 async function loadAdmin() {
   const [d, l] = await Promise.all([gh(`/contents/${DATA}/db.json`), gh(`/contents/${DATA}/league.json`)]);
-  DB = migrate(JSON.parse(b64dec(d.content))); dbSha = d.sha; LEAGUE = JSON.parse(b64dec(l.content)); V = buildView(DB, LEAGUE);
+  DB = migrate(JSON.parse(b64dec(d.content))); dbSha = d.sha; LEAGUE = JSON.parse(b64dec(l.content));
+  try { PORTRAITS = JSON.parse(b64dec((await gh("/contents/football/portraits/index.json")).content)); } catch { PORTRAITS = null; }
+  V = adminView();
 }
 let saving = Promise.resolve();
+let PORTRAITS = null;
+const adminView = () => ({ ...buildView(DB, LEAGUE), portraits: PORTRAITS });
 function save(msg, keepSheet) {                 // one write at a time, always from the latest state
-  V = buildView(DB, LEAGUE);
+  V = adminView();
   if (!keepSheet) closeSheet();
   render();
   saving = saving.then(async () => {
