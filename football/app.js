@@ -1,0 +1,613 @@
+import { buildView, openView, newCode, codeFrom, migrate, displayName, slug, KIT_STATUS, ANSWERS, kickoffMs } from "./shared.js";
+import { DEPS, project } from "./idf.js";
+
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const LOCAL = ["localhost", "127.0.0.1"].includes(location.hostname);
+const store = {
+  get(k) { try { return localStorage.getItem("clamart-" + k); } catch { return null; } },
+  set(k, v) { try { v === null ? localStorage.removeItem("clamart-" + k) : localStorage.setItem("clamart-" + k, v); } catch { /* private mode */ } },
+};
+
+let V = null;               // what everyone sees
+let me = null;              // player id of this phone
+let DB = null, LEAGUE = null, dbSha = null;   // admin only
+let admin = null;           // { repo, token }
+try { admin = JSON.parse(store.get("admin") || "null"); } catch { /* ignore */ }
+let page = "home", matchTab = "games", failed = "", teamId = null, tourId = null, viewAs = false;
+const trail = [];            // pages behind a team page, for "Retour"
+
+/* ---------- dates ---------- */
+const D = (s) => { const [y, m, d] = String(s).split("-").map(Number); return new Date(y, m - 1, d); };
+const today = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), n.getDate()); };
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const fmt = (s, o) => D(s).toLocaleDateString("fr-FR", o);
+const longDay = (s) => fmt(s, { weekday: "long", day: "numeric", month: "long" }).replace(/^./, (c) => c.toUpperCase());
+const shortDay = (s) => fmt(s, { day: "numeric", month: "short" });
+const daysTo = (s) => Math.round((D(s) - today()) / 864e5);
+const inDays = (s) => { const n = daysTo(s); return n === 0 ? "Aujourd'hui" : n === 1 ? "Demain" : n > 0 ? `Dans ${n} jours` : `Il y a ${-n} j`; };
+const hour = (t) => (t ? t.replace(":", "h") : "Heure à confirmer");
+const euro = (n) => `${Number(n || 0).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} €`;
+
+/* ---------- pieces ---------- */
+const player = (id) => V.players.find((p) => p.id === id);
+const byName = (a, b) => a.name.localeCompare(b.name, "fr");
+let uid = 0;
+function jersey(num, kind = "home") {
+  const c = { home: ["#1a1f9e", "#2239ff", "#fff", "#1a1f9e"], away: ["#fff", "#fff", "#1c2fa0", "#1c2fa0"], gk: ["#0e5a30", "#77c443", "#fff", "#0e5a30"], tbd: ["none", "none", "#fff", "none"] }[kind];
+  const id = "j" + ++uid, body = "M31 9 8 21l8 23 11-5v54h46V39l11 5 8-23L69 9c-6 9-32 9-38 0Z";
+  return `<svg viewBox="0 0 100 100" aria-hidden="true"><clipPath id="${id}"><path d="${body}"/></clipPath><g clip-path="url(#${id})">
+    <path d="M0 0h100v100H0z" fill="${c[0]}"/><path d="M24 0h20l11 47-31-12zM52 60l26 11v26H72z" fill="${c[1]}"/>
+    ${kind === "away" ? `<path d="M28 6c8 13 36 13 44 0l3 3C64 23 36 23 25 9zM9 36l19-7 1 6-19 8zM91 36l-19-7-1 6 19 8z" fill="${c[3]}"/>` : ""}</g>
+    <text x="50" y="68" text-anchor="middle" font-family="Saira Extra Condensed,Arial Narrow,sans-serif" font-weight="800" font-size="42" fill="${c[2]}">${esc(num ?? "")}</text>${kind === "tbd" ? `<path d="${body}" fill="none" stroke="#fff" stroke-width="5" stroke-dasharray="9 6"/>` : ""}</svg>`;
+}
+const JERSEY = { home: "Maillot bleu", away: "Maillot blanc" };
+const tick = `<svg viewBox="0 0 24 24"><path d="m5 13 5 5 9-11"/></svg>`;
+const form = (f) => `<span class="form" aria-label="Derniers résultats">${f.map((r) => `<i class="${r}">${r}</i>`).join("")}</span>`;
+const nameTag = (p, cls, extra = "", after = "") => `<${extra ? "button" : "span"} class="name ${cls}${p.id === me ? " me" : ""}" ${extra}>${esc(p.name)}${after}</${extra ? "button" : "span"}>`;
+const meter = (n, t) => `<div class="meter"><i style="width:${t ? Math.round((100 * n) / t) : 0}%"></i></div>`;
+const head = (t, right = "") => `<div class="h"><h2>${t}</h2>${right}</div>`;
+const go = (l) => `<div class="acts"><a class="btn ghost" href="${esc(l.waze)}" target="_blank" rel="noopener">Waze</a><a class="btn ghost" href="${esc(l.maps)}" target="_blank" rel="noopener">Google Maps</a></div>`;
+function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove("on"), 2600); }
+
+/* ---------- pages ---------- */
+const PAGES = [
+  ["home", "Accueil", `<path d="m3 11 9-8 9 8v9a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>`],
+  ["games", "Matchs", `<rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/>`],
+  ["squad", "Équipe", `<path d="M8 4 3 7l2 5 2.5-1V20h9v-9l2.500 1 2-5-5-3c-1.500 2.500-6.500 2.500-8 0Z"/>`],
+  ["tour", "Tournois", `<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 5 3.500 5M17 6h3c0 3-1 5-3.500 5M12 14v4M8 21h8M10 18h4v3h-4z"/>`],
+  ["more", "Plus", `<path d="M4 7h16M4 12h16M4 17h16"/>`],
+];
+const SUB = { fees: "more", venues: "more", kit: "more", settings: "more", team: "games" };
+
+const record = (l) => `${l.filter((m) => m.res === "V").length} V, ${l.filter((m) => m.res === "N").length} N, ${l.filter((m) => m.res === "D").length} D`;
+const when = (t) => (t ? new Date(t).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
+
+function pageSquad() {
+  const list = [...V.players].sort((a, b) => (b.gk - a.gk) || (a.number ?? 99) - (b.number ?? 99));
+  return `<div class="h span"><h2>Équipe</h2>${DB ? `<button class="btn gold" data-act="add-player">Ajouter un joueur</button>` : `<span class="muted">${list.length} joueurs</span>`}</div>
+    <div class="squad span">${list.map((p) => `<button class="pl${p.id === me ? " me" : ""}" data-player="${esc(p.id)}">${jersey(p.gk ? p.gk_number : p.number, p.gk ? "gk" : "home")}<b>${esc(p.name)}</b>
+      <span>${esc(POS[p.position] || p.position || "Poste à définir")}</span>${p.captain ? `<span class="cap">Capitaine</span>` : ""}</button>`).join("")}</div>`;
+}
+const POS = { "Goalkeeper": "Gardien", "Right back": "Arrière droit", "Left back": "Arrière gauche", "Center back": "Défenseur central", "Midfielder": "Milieu", "Forward": "Attaquant" };
+
+const SPOTS = ["#ffb21c", "#36d08a", "#ff7a82", "#6fb4ff", "#ff8fc4", "#bda0ff", "#4fdde6", "#ff9a55", "#d7f04a", "#ffffff"];
+let mapZone = "near";
+function regionMap(list) {
+  const spots = list.map(([k, v], i) => ({ k, v, i, p: v.lat ? project(v.lon, v.lat) : null })).filter((s) => s.p);
+  if (!spots.length) return "";
+  let box = [0, 0, 160, 132];                           // the whole region, in km
+  if (mapZone === "near") {
+    const X = spots.map((s) => s.p[0]), Y = spots.map((s) => s.p[1]), w = Math.max(24, Math.max(...X) - Math.min(...X) + 12, (Math.max(...Y) - Math.min(...Y) + 9) / 0.9);
+    box = [(Math.min(...X) + Math.max(...X) - w) / 2, (Math.min(...Y) + Math.max(...Y) - w * 0.9) / 2, w, w * 0.9];
+  }
+  const u = box[2] / 360, near = mapZone === "near";     // u: one screen pixel, so dots keep their size
+  if (near) for (let r = 0; r < 20; r++) for (const a of spots) for (const b of spots) {      // nudge apart dots that would overlap
+    const dx = b.p[0] - a.p[0], dy = b.p[1] - a.p[1], d = Math.hypot(dx, dy), gap = 21 * u;
+    if (a !== b && d < gap) { const k = (gap - d) / 2, x = d ? dx / d : 1, y = d ? dy / d : 0; a.p = [a.p[0] - x * k, a.p[1] - y * k]; b.p = [b.p[0] + x * k, b.p[1] + y * k]; }
+  }
+  const seen = (c) => c[0] > box[0] + 14 * u && c[0] < box[0] + box[2] - 14 * u && c[1] > box[1] + 12 * u && c[1] < box[1] + box[3] - 12 * u;
+  const names = DEPS.filter((d) => seen(d.c)).map((d) => `<text x="${d.c[0]}" y="${d.c[1]}" font-size="${(d.code === "75" ? 13 : 12) * u}">${near || ["77", "78", "91", "95"].includes(d.code) ? esc(d.name) : d.code}</text>`).join("");
+  const dots = [...spots].reverse().map((s) => `<g data-spot="${esc(s.k)}" tabindex="0" role="button" aria-label="${esc(s.v.name)}"><circle cx="${s.p[0]}" cy="${s.p[1]}" r="${16 * u}" fill="transparent"/><circle cx="${s.p[0]}" cy="${s.p[1]}" r="${(near ? 9 : 4.5) * u}" fill="${SPOTS[s.i % SPOTS.length]}" stroke="#050b24" stroke-width="${1.6 * u}"/>${near ? `<text class="n" x="${s.p[0]}" y="${s.p[1]}" font-size="${12 * u}">${s.i + 1}</text>` : ""}</g>`).join("");
+  return `<section class="card span mapcard"><div class="bar">${toggle("zone", mapZone, [["near", "Autour de Paris"], ["all", "Île-de-France"]])}</div>
+    <svg class="region" viewBox="${box.map((x) => x.toFixed(2)).join(" ")}" role="group" aria-label="Carte des terrains">${DEPS.map((d) => `<path d="${d.d}" class="${d.code === "75" ? "paris" : ""}" stroke-width="${1.3 * u}"/>`).join("")}${names}${dots}</svg>
+    <p class="small muted">Touche un point pour voir le terrain. Fond de carte : IGN.</p></section>`;
+}
+function pageVenues() {
+  const list = Object.entries(V.venues).sort((a, b) => a[1].name.localeCompare(b[1].name, "fr"));
+  const next = (k) => V.matches.find((m) => m.venue === k && !m.res);
+  return `<div class="h span"><h2>Terrains</h2>${DB ? `<button class="btn gold" data-act="add-venue">Ajouter</button>` : ""}</div>${regionMap(list)}
+    ${list.map(([k, v], i) => { const n = next(k); return `<section class="card" id="v-${esc(k)}"><div class="vh"><span class="spot" style="background:${SPOTS[i % SPOTS.length]}">${i + 1}</span><div><div class="t" style="font-weight:700;font-size:18px">${esc(v.name)}</div><p class="muted">${esc(v.address)}</p></div></div>
+      ${v.surface || n ? `<p class="small">${[v.surface && `Surface : ${v.surface.toLowerCase()}`, n && `Prochain match : ${shortDay(n.date)}, ${n.opp}`].filter(Boolean).map(esc).join("<br>")}</p>` : ""}${v.notes ? `<p>${esc(v.notes)}</p>` : ""}
+      ${go(v)}${DB ? `<button class="link" data-venue="${esc(k)}">Modifier l'adresse ou ajouter une note</button>` : ""}</section>`; }).join("")}`;
+}
+/* who comes, and how early they answer */
+function presenceCards(list) {
+  const rate = V.players.map((p) => { const y = list.filter((m) => m.res && m.presence.yes.includes(p.id)).length, n = list.filter((m) => m.res && m.presence.no.includes(p.id)).length; return { p, y, t: y + n, r: y + n ? y / (y + n) : 0 }; }).filter((x) => x.t).sort((a, b) => b.r - a.r || b.y - a.y || byName(a.p, b.p));
+  const tracked = list.filter((m) => Object.keys(m.when).length), over = (m) => m.res || daysTo(m.date) < 0;
+  const ans = V.players.map((p) => ({ p, c: ANSWERS.map(([k]) => tracked.filter((m) => m.when[p.id] === k).length), none: tracked.filter((m) => over(m) && !m.when[p.id]).length })).sort((a, b) => b.c[0] - a.c[0] || b.c[1] - a.c[1] || a.none - b.none || b.c[2] - a.c[2] || byName(a.p, b.p));
+  return `<section class="card flush">${head("Présence")}${rate.length ? rate.map((x) => `<div class="att${x.p.id === me ? " me" : ""}"><b>${esc(x.p.name)}</b>${meter(x.y, x.t)}<span class="num">${x.y}/${x.t}</span></div>`).join("") + `<p class="small muted" style="padding:10px 16px 14px">Matchs où le joueur était présent, sur ceux où sa présence est connue.</p>` : `<p class="empty">Aucune présence saisie.</p>`}</section>
+    <section class="card flush">${head("Rapidité de réponse")}${tracked.length ? `<div class="tablewrap"><table><thead><tr><th></th><th>Joueur</th>${ANSWERS.map(([, l]) => `<th>${l}</th>`).join("")}<th>Rien</th></tr></thead><tbody>${ans.map((x, i) => `<tr class="${x.p.id === me ? "us" : ""}"><td>${i + 1}</td><td>${esc(x.p.name)}</td>${x.c.map((n) => `<td>${n}</td>`).join("")}<td>${x.none}</td></tr>`).join("")}</tbody></table></div><p class="small muted" style="padding:10px 16px 14px">Combien de temps avant le coup d'envoi chacun a répondu. Le dernier changement compte.</p>`
+      : `<p class="empty">Démarre avec le prochain match : plus de 48h avant, entre 24h et 48h, ou moins de 24h.</p>`}</section>`;
+}
+
+/* ---------- admin pages ---------- */
+
+/* ---------- render ---------- */
+function locked() {
+  return `<div class="lock span"><img src="logo-512.png" alt="Écusson SLB Clamart Sports"><h1>Espace équipe</h1>
+    <p>${failed ? esc(failed) : "Ouvre le lien personnel que tu as reçu sur WhatsApp pour entrer."}</p><button class="link" data-act="admin">Administration</button></div>`;
+}
+
+/* ---------- sheet + forms ---------- */
+let onSave = null;
+function sheet(title, body) {
+  $("#sheet").innerHTML = `<div class="h"><h2>${title}</h2><button data-act="close" aria-label="Fermer">×</button></div>${body}`;
+  $("#sheet").classList.add("on"); $("#scrim").classList.add("on"); $("#sheet").scrollTop = 0;
+}
+function closeSheet() { $("#sheet").classList.remove("on"); $("#scrim").classList.remove("on"); onSave = null; }
+function field([k, label, type, val, extra]) {
+  const id = "f-" + k.replace(/\W/g, "-");
+  if (type === "check") return `<div class="f sw full"><label for="${id}">${label}</label><input type="checkbox" id="${id}" name="${k}" ${val ? "checked" : ""}></div>`;
+  const cls = `f${extra?.full || type === "area" ? " full" : ""}`;
+  if (type === "select") return `<div class="${cls}"><label for="${id}">${label}</label><select id="${id}" name="${k}">${extra.options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val ?? "") ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>`;
+  if (type === "area") return `<div class="${cls}"><label for="${id}">${label}</label><textarea id="${id}" name="${k}" rows="3">${esc(val)}</textarea></div>`;
+  return `<div class="${cls}"><label for="${id}">${label}</label><input id="${id}" name="${k}" type="${type}" value="${esc(val)}" ${type === "number" ? `inputmode="decimal" step="any"` : ""} autocomplete="off"></div>`;
+}
+function formSheet(title, groups, save, danger) {
+  sheet(title, `<form id="form" style="display:grid;gap:18px">${groups.map(([t, fs]) => (t ? `<fieldset><legend>${t}</legend><div class="fields">${fs.map(field).join("")}</div></fieldset>` : `<div class="fields">${fs.map(field).join("")}</div>`)).join("")}
+    <div class="acts"><button class="btn main" style="flex:1">Enregistrer</button>${danger ? `<button type="button" class="btn bad" data-act="danger">${danger[0]}</button>` : ""}</div></form>`);
+  onSave = (data) => save(data); onSave.danger = danger?.[1];
+}
+
+/* ---------- match, player ---------- */
+function mark(what, id, on) {
+  const s = ((DB[what] ||= {})[DB.settings.season] ||= {});
+  if (on) s[id] ||= iso(new Date()); else delete s[id];
+}
+
+function pageHome() {
+  const next = V.matches.find((m) => !m.res && m.date && daysTo(m.date) >= 0);
+  const last = [...V.matches].reverse().find((m) => m.res);
+  const us = V.table.find((t) => t.us);
+  let h = next ? hero(next) : `<div class="card span"><p>Aucun match à venir pour le moment.</p></div>`;
+  if (us) {
+    const i = V.table.indexOf(us), from = Math.max(0, Math.min(i - 2, V.table.length - 5));
+    h += `<section class="card flush">${head("Classement", `<button class="link" data-page="games" data-mt="champ">Tout voir</button>`)}
+      ${tableHtml(V.table.slice(from, from + 5), true)}</section>`;
+  }
+  if (last) h += `<section class="card flush">${head("Dernier match")}${matchRow(last)}
+    ${us ? `<div class="row two"><div><div class="t">Notre forme en championnat</div><div class="s">${us.w} V, ${us.d} N, ${us.l} D${us.f ? `, ${us.f} forfait${us.f > 1 ? "s" : ""}` : ""}</div></div>${form(us.form)}</div>` : ""}</section>`;
+  return h + feesCard(true) + upcomingTours();
+}
+function hero(m) {
+  const opp = V.table.find((t) => t.id === m.opp_id), v = V.venues[m.venue];
+  const p = m.presence, answered = p.yes.length + p.no.length + p.maybe.length;
+  return `<section class="hero span"><div class="when"><span>${esc(longDay(m.date))}, ${esc(hour(m.time))}</span><b>${esc(inDays(m.date))}</b></div>
+    <div><span class="tag ${m.type}">${esc(compLabel(m))}</span></div>
+    <h1 class="vs"><small>${m.home ? "On reçoit" : "On se déplace chez"}</small>${esc(m.opp)}</h1>
+    <div class="facts">${m.rdv ? `<span class="rdv">RDV ${esc(hour(m.rdv))}</span>` : ""}${opp ? `<span>${opp.rank}<sup>e</sup>, ${opp.pts} pts</span>${form(opp.form)}` : ""}<span>${p.yes.length} présent${p.yes.length > 1 ? "s" : ""}, ${V.players.length - answered} sans réponse</span></div>
+    <div class="kitline"><span class="kt ${m.jersey || "tbd"}">${jersey(m.jersey ? "" : "?", m.jersey || "tbd")}</span><span>${m.jersey ? esc(JERSEY[m.jersey]) : "Couleur du maillot à confirmer"}</span></div>
+    <div class="facts"><span>${esc(place(m))}</span></div>
+    <div class="acts">${v ? `<a class="btn ghost" href="${esc(v.waze)}" target="_blank" rel="noopener">Waze</a><a class="btn ghost" href="${esc(v.maps)}" target="_blank" rel="noopener">Google Maps</a>` : ""}<button class="btn main" data-game="${esc(m.key)}">Voir le match</button></div></section>`;
+}
+const compLabel = (m) => (m.type === "champ" ? [m.comp, m.round] : [m.type === "coupe" && !/coupe/i.test(m.comp) ? `Coupe, ${m.comp}` : m.comp, m.round]).filter(Boolean).join(", ");
+function place(m) {
+  const v = V.venues[m.venue];
+  if (!v) return m.pitch || "Lieu à confirmer";
+  return m.pitch && !v.name.toLowerCase().includes(m.pitch.toLowerCase()) ? `${v.name}, terrain ${m.pitch}` : v.name;
+}
+function matchRow(m) {
+  return `<button class="row" data-game="${esc(m.key)}"><div class="day"><b>${D(m.date).getDate()}</b><span>${esc(fmt(m.date, { month: "short" }))}</span></div>
+    <div><div class="t">${esc(m.opp)}</div><div class="s"><i class="dot ${m.type}"></i>${esc(compLabel(m))}, ${m.home ? "domicile" : "extérieur"}${m.res ? "" : `, ${esc(hour(m.time))}`}${m.ff ? ", forfait" : ""}${m.note ? `, ${esc(m.note)}` : ""}</div></div>
+    ${m.res ? `<span class="score ${m.res}">${m.gf}-${m.ga}</span>` : `<span class="small muted">${esc(inDays(m.date))}</span>`}</button>`;
+}
+function tableHtml(rows, short) {
+  return `<div class="tablewrap"><table><thead><tr><th></th><th>Équipe</th><th>Pts</th><th>J</th>${short ? "" : `<th>V</th><th>N</th><th>D</th><th title="Forfaits">F</th><th class="big">BP</th><th class="big">BC</th>`}<th>Diff</th>${short ? "" : "<th>Forme</th>"}</tr></thead><tbody>
+    ${rows.map((t) => `<tr class="${t.us ? "us" : ""}" data-team="${esc(t.id)}" tabindex="0"><td>${t.rank}</td><td>${esc(t.team)}</td><td class="pts">${t.pts}</td><td>${t.played}</td>${short ? "" : `<td>${t.w}</td><td>${t.d}</td><td>${t.l}</td><td>${t.f}</td><td class="big">${t.gf}</td><td class="big">${t.ga}</td>`}<td>${t.diff > 0 ? "+" : ""}${t.diff}</td>${short ? "" : `<td>${form(t.form)}</td>`}</tr>`).join("")}</tbody></table></div>`;
+}
+function pageGames() {
+  const seg = `<div class="seg span">${[["games", "Calendrier"], ["champ", "Championnat"], ["cups", "Coupes"], ["stats", "Stats"]].map(([k, l]) => `<button data-mt="${k}" aria-pressed="${matchTab === k}">${l}</button>`).join("")}</div>`;
+  return seg + ({ champ: champView, cups: cupsView, stats: statsView }[matchTab] || calendarView)();
+}
+const toggle = (attr, cur, opts) => `<div class="seg small">${opts.map(([k, l]) => `<button data-${attr}="${k}" aria-pressed="${cur === k}">${l}</button>`).join("")}</div>`;
+let calMode = store.get("cal") || "list", calRef = null, roundN = null, statType = "all";
+function calendarView() {
+  const bar = `<div class="bar span">${toggle("cal", calMode, [["list", "Liste"], ["month", "Mois"]])}${DB ? `<button class="btn gold" data-act="add-friendly">Ajouter un match</button>` : ""}</div>`;
+  if (calMode === "month") return bar + monthView();
+  const done = V.matches.filter((m) => m.res).reverse(), todo = V.matches.filter((m) => !m.res);
+  return bar + `<section class="card flush">${head("À venir")}<div class="rows">${todo.map(matchRow).join("") || `<p class="empty">Aucun match programmé.</p>`}</div></section>
+    <section class="card flush">${head("Résultats")}<div class="rows">${done.map(matchRow).join("") || `<p class="empty">Aucun résultat pour l'instant.</p>`}</div></section>`;
+}
+function monthView() {
+  if (!calRef) { const t = today(); calRef = new Date(t.getFullYear(), t.getMonth(), 1); }
+  const y = calRef.getFullYear(), mo = calRef.getMonth(), start = new Date(y, mo, 1 - ((new Date(y, mo, 1).getDay() + 6) % 7));
+  const days = Math.ceil(((new Date(y, mo + 1, 0) - start) / 864e5 + 1) / 7) * 7, now = iso(today());
+  const cells = Array.from({ length: days }, (_, i) => { const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i), k = iso(d);
+    const ev = V.matches.filter((m) => m.date === k).map((m) => `<button class="ev ${m.type}" data-game="${esc(m.key)}" title="${esc(m.opp)}"><b>${m.res ? `${m.gf}-${m.ga}` : esc(m.time ? hour(m.time) : "")}</b> ${esc(m.opp)}</button>`).join("")
+      + V.tournaments.filter((t) => t.start && t.start <= k && (t.end || t.start) >= k).map((t) => `<button class="ev tour" data-tour="${esc(t.id)}">${esc(t.name)}</button>`).join("");
+    return `<div class="cell${d.getMonth() !== mo ? " out" : ""}${k === now ? " now" : ""}"><span>${d.getDate()}</span>${ev}</div>`; }).join("");
+  const inMonth = V.matches.filter((m) => String(m.date).startsWith(iso(calRef).slice(0, 7)));
+  return `<section class="card span"><div class="h"><h2>${esc(calRef.toLocaleDateString("fr-FR", { month: "long", year: "numeric" }))}</h2><div class="acts"><button class="btn sq" data-mo="-1" aria-label="Mois précédent">‹</button><button class="btn" data-mo="0">Auj.</button><button class="btn sq" data-mo="1" aria-label="Mois suivant">›</button></div></div>
+      <div class="month">${["lun.", "mar.", "mer.", "jeu.", "ven.", "sam.", "dim."].map((d) => `<div class="dow">${d}</div>`).join("")}${cells}</div>
+      <div class="legend">${[["champ", "Championnat"], ["coupe", "Coupe"], ["amical", "Amical"], ["tour", "Tournoi"]].map(([k, l]) => `<span><i class="dot ${k}"></i>${l}</span>`).join("")}</div></section>
+    ${inMonth.length ? `<section class="card flush span">${head("Matchs du mois")}<div class="rows">${inMonth.map(matchRow).join("")}</div></section>` : ""}`;
+}
+function gameLine(m, dated = true, forTeam = null) {          // forTeam: colour the score for this team                              // any two teams, ours included
+  const side = (n, id, cls) => `<button class="tm ${cls}${id === "us" ? " we" : ""}" data-team="${esc(id)}">${esc(n)}</button>`;
+  return `<div class="line">${side(m.home, m.hid, "a")}<span class="sc${forTeam && m.hg !== null ? ` ${m.hg === m.ag ? "N" : (m.hg > m.ag) === (m.hid === forTeam) ? "V" : "D"}` : ""}">${m.hg !== null ? `${m.hg}-${m.ag}` : m.time ? esc(hour(m.time)) : "–"}</span>${side(m.away, m.aid, "b")}
+    ${m.hg === null || m.ff ? `<span class="under">${m.ff ? "Forfait" : esc([dated && shortDay(m.date), m.note || m.pitch].filter(Boolean).join(", "))}</span>` : ""}</div>`;
+}
+function champView() {
+  const games = V.all.filter((m) => m.group), rounds = [...new Set(games.map((m) => m.n))].sort((a, b) => a - b);
+  if (roundN === null || !rounds.includes(roundN)) roundN = [...rounds].reverse().find((n) => games.some((m) => m.n === n && m.hg !== null)) ?? rounds[0];
+  const i = rounds.indexOf(roundN);
+  return `<section class="card flush span">${head("Classement", `<span class="small muted">Mis à jour ${esc(when(V.updated))}</span>`)}${tableHtml(V.table)}<p class="small muted" style="padding:12px 16px">Touche une équipe pour voir ses matchs et nos confrontations.</p></section>
+    ${rounds.length ? `<section class="card flush span"><div class="h"><h2>Journée ${roundN}</h2><div class="acts"><button class="btn sq" data-round="${rounds[i - 1] ?? ""}" ${i ? "" : "disabled"} aria-label="Journée précédente">‹</button><button class="btn sq" data-round="${rounds[i + 1] ?? ""}" ${i < rounds.length - 1 ? "" : "disabled"} aria-label="Journée suivante">›</button></div></div>
+      <div class="rows">${games.filter((m) => m.n === roundN).map((m) => gameLine(m)).join("")}</div></section>` : ""}`;
+}
+function cupsView() {
+  const comps = [...new Set(V.matches.filter((m) => m.type === "coupe").map((m) => m.comp))];
+  const cards = comps.map((c) => ({ c, l: V.matches.filter((m) => m.type === "coupe" && m.comp === c) })).sort((a, b) => String(b.l.at(-1).date).localeCompare(String(a.l.at(-1).date)));
+  return cards.map(({ c, l }) => `<section class="card flush">${head(esc(c), `<span class="muted">${esc(record(l))}</span>`)}<div class="rows">${l.map(matchRow).join("")}</div></section>`).join("")
+    + (cards.length ? `<p class="small muted span">Les prochaines coupes apparaissent ici dès que la FSGT publie le calendrier.</p>` : `<p class="card span">Pas de coupe cette saison pour l'instant.</p>`);
+}
+const played = (p, l) => l.filter((m) => m.res && (m.presence.yes.includes(p) || m.stats[p]));
+const total = (p, l, k) => l.reduce((a, m) => a + (m.stats[p]?.[k] || 0), 0);
+function statsView() {
+  const list = V.matches.filter((m) => statType === "all" || m.type === statType), done = list.filter((m) => m.res);
+  const bar = `<div class="bar span">${toggle("st", statType, [["all", "Tout"], ["champ", "Championnat"], ["coupe", "Coupes"], ["amical", "Amicaux"]])}</div>`;
+  if (!done.length) return bar + `<p class="card span">Pas encore de match joué.</p>`;
+  const sum = (k) => done.reduce((a, m) => a + m[k], 0), n = done.length, best = [...done].sort((a, b) => b.gf - b.ga - (a.gf - a.ga))[0];
+  const line = (a, b) => `<div class="row two"><span class="t">${a}</span><span class="num">${b}</span></div>`, avg = (k) => (sum(k) / n).toFixed(1).replace(".", ",");
+  const rows = V.players.map((p) => ({ p, m: played(p.id, done).length, g: total(p.id, done, "g"), a: total(p.id, done, "a") })).sort((x, y) => y.g - x.g || y.a - x.a || y.m - x.m || byName(x.p, y.p));
+  const any = rows.some((r) => r.m || r.g || r.a);
+  return bar + `<section class="card flush">${head("Joueurs")}${any ? `<div class="tablewrap"><table><thead><tr><th></th><th>Joueur</th><th>Matchs</th><th>Buts</th><th>Passes</th></tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.p.id === me ? "us" : ""}"><td>${i + 1}</td><td>${esc(r.p.name)}</td><td>${r.m}</td><td class="pts">${r.g}</td><td>${r.a}</td></tr>`).join("")}</tbody></table></div>`
+      : `<p class="empty">Buts, passes et présences apparaissent ici dès qu'ils sont saisis après un match.</p>`}</section>
+    ${presenceCards(list)}
+    <section class="card flush">${head("L'équipe")}${line("Matchs joués", n)}${line("Bilan", record(done))}${line("Buts marqués par match", avg("gf"))}${line("Buts encaissés par match", avg("ga"))}
+      ${line("À domicile", record(done.filter((m) => m.home)))}${line("À l'extérieur", record(done.filter((m) => !m.home)))}${best.res === "V" ? line("Plus belle victoire", `${best.gf}-${best.ga} ${esc(best.opp)}`) : ""}</section>`;
+}
+function pageTeam() {
+  const t = V.table.find((x) => x.id === teamId), games = V.all.filter((m) => m.hid === teamId || m.aid === teamId);
+  const name = t?.team || (games[0] ? (games[0].hid === teamId ? games[0].home : games[0].away) : "Équipe");
+  const mine = games.filter((m) => m.hg !== null).map((m) => { const h = m.hid === teamId; return { gf: h ? m.hg : m.ag, ga: h ? m.ag : m.hg, home: h }; }).map((x) => ({ ...x, res: x.gf > x.ga ? "V" : x.gf < x.ga ? "D" : "N" }));
+  const avg = (k) => (mine.length ? (mine.reduce((a, m) => a + m[k], 0) / mine.length).toFixed(1).replace(".", ",") : "–");
+  const line = (a, b) => `<div class="row two"><span class="t">${a}</span><span class="num">${b}</span></div>`;
+  const duel = teamId === "us" ? [] : V.matches.filter((m) => m.opp_id === teamId);
+  return `<div class="span"><button class="link" data-act="back">‹ Retour</button><h1 class="title">${esc(name)}</h1>${t ? `<div class="facts"><span>${t.rank}<sup>e</sup> avec ${t.pts} points</span>${form(t.form)}</div>` : `<p class="muted">Équipe hors de notre championnat</p>`}</div>
+    <div class="stack">${teamId === "us" ? "" : `<section class="card flush">${head("Nos confrontations", duel.some((m) => m.res) ? `<span class="muted">${esc(record(duel))}</span>` : "")}<div class="rows">${duel.map(matchRow).join("") || `<p class="empty">Aucun match contre eux cette saison.</p>`}</div></section>`}
+    <section class="card flush">${head(teamId === "us" ? "Nos chiffres" : "Leurs chiffres")}${line("Matchs joués", mine.length)}${line("Bilan", record(mine))}${line("Buts marqués par match", avg("gf"))}${line("Buts encaissés par match", avg("ga"))}${line("À domicile", record(mine.filter((m) => m.home)))}${line("À l'extérieur", record(mine.filter((m) => !m.home)))}</section></div>
+    ${[[teamId === "us" ? "Nos résultats" : "Leurs résultats", games.filter((m) => m.hg !== null).reverse()], [teamId === "us" ? "Nos prochains matchs" : "Leurs prochains matchs", games.filter((m) => m.hg === null && daysTo(m.date) >= 0)]].filter(([, l]) => l.length).map(([title, l]) => `<section class="card flush">${head(title)}<div class="rows">${l.map((m) => `<div class="tg"><span class="small muted"><i class="dot ${m.type}"></i>${esc(shortDay(m.date))}, ${esc(compLabel(m))}</span>${gameLine(m, false, teamId)}</div>`).join("")}</div></section>`).join("")}`;
+}
+function feesCard(short) {
+  const ok = V.players.filter((p) => p.paid).sort(byName), no = V.players.filter((p) => !p.paid).sort(byName);
+  const tag = (p, c) => nameTag(p, c, DB ? `data-fee="${esc(p.id)}"` : "");
+  return `<section class="card${short ? "" : " span"}">${head("Cotisations", `<span class="muted">${esc(euro(V.fee))}</span>`)}
+    <div class="count">${ok.length}<small>/${V.players.length} à jour</small></div>${meter(ok.length, V.players.length)}
+    ${no.length ? `<div class="lab">On attend</div><div class="names">${no.map((p) => tag(p, "wait")).join("")}</div>` : `<p>Tout le monde est à jour. Bravo !</p>`}
+    ${ok.length && !(short && !no.length) ? `<div class="lab">À jour</div><div class="names">${ok.map((p) => tag(p, "ok")).join("")}</div>` : ""}
+    ${short ? "" : `<p class="small muted">Virement de ${esc(euro(V.fee))} sur le compte ${esc(V.payee)}, saison ${esc(V.season)}.${DB ? " Touche un nom pour changer son statut." : ""}</p>`}</section>`;
+}
+const itemDone = (i, T) => (i.per_player ? T.participants.length > 0 && i.done_by.length >= T.participants.length : !!i.done);
+const tourOver = (t) => (t.end || t.start) && daysTo(t.end || t.start) < 0;
+const tourDates = (t) => (t.start ? (t.end && t.end !== t.start ? `${shortDay(t.start)} au ${fmt(t.end, { day: "numeric", month: "short", year: "numeric" })}` : fmt(t.start, { day: "numeric", month: "long", year: "numeric" })) : "Dates à définir");
+function tourRow(t) {
+  const n = t.items.filter((i) => itemDone(i, t)).length;
+  return `<button class="tr" data-tour="${esc(t.id)}"><span class="h"><b>${esc(t.name)}</b>${t.start && !tourOver(t) ? `<span class="when">${esc(inDays(t.start))}</span>` : ""}</span><span class="small muted">${esc([t.place, tourDates(t)].filter(Boolean).join(", "))}</span>
+    ${t.items.length ? `${meter(n, t.items.length)}<span class="small muted">${n}/${t.items.length} étapes prêtes</span>` : ""}</button>`;
+}
+function upcomingTours() {
+  const l = V.tournaments.filter((t) => !tourOver(t));
+  return `<section class="card flush">${head("Prochains tournois")}<div class="rows">${l.map(tourRow).join("") || `<p class="empty">Aucun tournoi prévu pour l'instant.</p>`}</div></section>`;
+}
+function pageTour() {
+  const T = V.tournaments.find((t) => t.id === tourId);
+  if (!T) {
+    const past = V.tournaments.filter(tourOver).reverse();
+    return `<div class="h span"><h2>Tournois</h2>${DB ? `<button class="btn gold" data-act="add-tour">Ajouter un tournoi</button>` : ""}</div>${upcomingTours()}
+      ${past.length ? `<section class="card flush">${head("Tournois passés")}<div class="rows">${past.map(tourRow).join("")}</div></section>` : ""}`;
+  }
+  const n = T.items.filter((i) => itemDone(i, T)).length, people = T.participants.map(player).filter(Boolean).sort(byName);
+  const spent = T.costs.reduce((a, c) => a + Number(c.amount || 0), 0), el = DB ? "button" : "div";
+  return `<div class="span"><button class="link" data-act="all-tours">‹ Tous les tournois</button><h1 class="title">${esc(T.name)}</h1><div class="facts"><span>${esc([T.place, tourDates(T)].filter(Boolean).join(", "))}</span>${T.start && !tourOver(T) ? `<b class="gold">${esc(inDays(T.start))}</b>` : ""}${DB ? `<button class="link" data-act="edit-tour">Modifier</button>` : ""}</div></div>
+    <section class="card flush">${head("Préparation")}<div style="padding:0 16px 14px;display:grid;gap:10px"><div class="count">${n}<small>/${T.items.length} étapes prêtes</small></div>${meter(n, T.items.length)}</div>
+      ${T.items.map((i, x) => { const ok = itemDone(i, T), wait = i.per_player ? people.filter((p) => !i.done_by.includes(p.id)) : [];
+        const info = [i.per_player && people.length ? `${i.done_by.length}/${people.length}` : "", i.due && !ok ? `avant le ${shortDay(i.due)}` : "", i.note || ""].filter(Boolean).join(", ");
+        return `<${el} class="check" ${DB ? `data-item="${x}"` : ""}><span class="tick${ok ? " ok" : ""}">${tick}</span><span><span class="t" style="font-weight:600">${esc(i.label)}</span>${info ? `<br><span class="small muted">${esc(info)}</span>` : ""}
+          ${!ok && wait.length ? `<span class="names" style="margin-top:6px">${wait.map((p) => nameTag(p, "wait")).join("")}</span>` : ""}</span><span class="small muted">${ok ? "Prêt" : "En cours"}</span></${el}>`; }).join("")}
+      ${DB ? `<div class="foot"><button class="btn" data-act="add-item">Ajouter une étape</button></div>` : ""}</section>
+    <div class="stack"><section class="card">${head("Participants", `<span class="muted">${people.length}</span>`)}${people.length ? `<div class="names">${people.map((p) => nameTag(p, "ok")).join("")}</div>` : `<p class="muted">La liste des participants n'est pas encore remplie.</p>`}
+      ${DB ? `<button class="btn" data-act="tour-people">Choisir les participants</button>` : ""}</section>
+    <section class="card flush">${head("Budget", `<span class="num">${esc(euro(spent))}</span>`)}${T.costs.map((c, x) => `<${el} class="row two" ${DB ? `data-cost="${x}"` : ""}><span><span class="t">${esc(c.label)}</span>${c.note ? `<br><span class="s">${esc(c.note)}</span>` : ""}</span><span class="num">${esc(euro(c.amount))}</span></${el}>`).join("") || `<p class="empty">Aucune dépense saisie.</p>`}
+      ${people.length && spent ? `<div class="row two"><span class="t">Par participant</span><b class="num">${esc(euro(spent / people.length))}</b></div>` : ""}
+      ${DB ? `<div class="foot"><button class="btn" data-act="add-cost">Ajouter une dépense</button></div>` : ""}</section></div>`;
+}
+function pageMore() {
+  const got = V.players.filter((p) => p.kit.status === "received").length;
+  const rows = [["fees", "Cotisations", `${V.players.filter((p) => p.paid).length}/${V.players.length} à jour`], ["kit", "Équipement", `${got}/${V.players.length} joueurs équipés`], ["venues", "Terrains", "Adresses, Waze et Google Maps"]];
+  if (DB) rows.push(["settings", "Réglages", "Saison, cotisation, licences, liens des joueurs"]);
+  return `<section class="card flush menu span">${rows.map(([k, t, s]) => `<button class="row two" data-page="${k}"><span><span class="t">${t}</span><br><span class="s">${s}</span></span><span class="muted">›</span></button>`).join("")}
+    ${DB ? "" : `<button class="row two" data-act="admin"><span class="t">Administration</span><span class="muted">›</span></button>`}</section>
+    <p class="small muted span">Calendrier et classement : <a href="${esc(V.source)}" target="_blank" rel="noopener">site FSGT Île-de-France</a>, lus ${esc(when(V.updated))}.</p>`;
+}
+function pageKit() {
+  const ps = [...V.players].sort(byName), of = (s) => ps.filter((p) => p.kit.status === s);
+  const mark = (p) => `<span class="st k-${p.kit.status}">${KIT_STATUS.find((s) => s[0] === p.kit.status)[1]}</span>${p.kit.status === "partial" && p.kit.missing ? `<br><span class="small muted">Manque : ${esc(p.kit.missing)}</span>` : ""}`;
+  return `<div class="h span"><h2>Équipement</h2>${DB ? `<button class="btn gold" data-act="copy-order" ${of("none").length ? "" : "disabled"}>Copier la commande</button>` : ""}</div>
+    <section class="card span"><div class="count">${of("received").length}<small>/${ps.length} joueurs équipés</small></div>${meter(of("received").length, ps.length)}
+      ${KIT_STATUS.filter(([s]) => s !== "received" && of(s).length).map(([s, l]) => `<div class="lab">${l}</div><div class="names">${of(s).map((p) => nameTag(p, s === "none" ? "no" : "wait", DB ? `data-player="${esc(p.id)}"` : "")).join("")}</div>`).join("")}</section>
+    <section class="card flush span">${head("Un équipement par joueur")}<div class="tablewrap"><table class="kit"><thead><tr><th>N°</th><th>Joueur</th><th>Statut</th><th>Flocage</th><th>Initiales</th><th>Maillot</th><th>Short</th><th>Haut</th><th>Bas</th></tr></thead><tbody>
+    ${ps.map((p) => { const k = p.kit; return `<tr class="${p.id === me ? "us" : ""}" ${DB ? `data-player="${esc(p.id)}" tabindex="0"` : ""}><td>${esc(p.number ?? "")}</td><td>${esc(p.name)}</td><td>${mark(p)}</td>${[k.print, k.initials, k.jersey, k.shorts, k.track_top, k.track_bottom].map((x) => `<td>${esc(x || "–")}</td>`).join("")}</tr>${p.gk ? `<tr ${DB ? `data-player="${esc(p.id)}"` : ""}><td>${esc(p.gk_number ?? "")}</td><td>${esc(p.name)}<br><span class="small muted">Maillot gardien</span></td><td>${mark(p)}</td><td>${esc(k.print)}</td><td>–</td><td>${esc(k.gk || "–")}</td><td>–</td><td>–</td><td>–</td></tr>` : ""}`; }).join("")}</tbody></table></div>
+    <p class="small muted" style="padding:12px 16px">Un équipement : maillots domicile et extérieur, short, survêtement.</p></section>`;
+}
+function orderText(p) {
+  const k = p.kit || {};
+  return `${displayName(p)} : flocage ${k.print || "?"}, n° ${k.number ?? "?"}, initiales ${k.initials || "?"}, maillots ${k.jersey || "?"}, short ${k.shorts || "?"}, survêtement haut ${k.track_top || "?"} et bas ${k.track_bottom || "?"}${p.kit_gk ? `, maillot gardien ${p.kit_gk.jersey || "?"} n° ${p.kit_gk.number ?? "?"}` : ""}`;
+}
+function pageSettings() {
+  const S = DB.settings, lic = (DB.licences || {})[S.season] || {}, ps = DB.players.filter((p) => p.active !== false).sort((a, b) => displayName(a).localeCompare(displayName(b), "fr")), off = DB.players.filter((p) => p.active === false);
+  const row = (a, b) => `<div class="row two"><span class="t">${a}</span><span class="muted">${esc(b)}</span></div>`;
+  return `<section class="card flush">${head("Réglages", `<button class="link" data-act="edit-settings">Modifier</button>`)}${row("Saison", S.season)}${row("Cotisation", euro(S.fee))}${row("Rendez-vous", `${S.rdv} min avant le match`)}${row("Groupe WhatsApp", S.wa_group)}${row("Championnat FSGT", `n° ${S.fsgt_group}`)}
+      ${row("Envois WhatsApp", S.wa_live ? "Dans le groupe" : "Test, au robot seulement")}</section>
+    <section class="card">${head("Licences", `<span class="muted">${ps.filter((p) => lic[p.id]).length}/${ps.length}</span>`)}<div class="names">${ps.map((p) => `<button class="name ${lic[p.id] ? "ok" : "wait"}" data-lic="${esc(p.id)}">${esc(displayName(p))}</button>`).join("")}</div><p class="small muted">Touche un nom quand sa licence ${esc(S.season)} est validée.</p></section>
+    <section class="card flush span">${head("Liens personnels")}<p class="small muted" style="padding:0 16px 12px">Envoie à chacun son lien en message privé. Celui qui a le lien est connecté à sa place.</p>
+      ${ps.map((p) => `<div class="row two"><span class="t">${esc(displayName(p))}</span><span class="acts"><button class="btn" data-as="${esc(p.id)}">Voir</button><button class="btn" data-link="${esc(p.id)}">Copier</button><button class="btn" data-renew="${esc(p.id)}">Nouveau</button></span></div>`).join("")}</section>
+    ${off.length ? `<section class="card">${head("Anciens joueurs")}<div class="names">${off.map((p) => `<button class="name" data-revive="${esc(p.id)}">${esc(displayName(p))}</button>`).join("")}</div><p class="small muted">Touche un nom pour le réactiver.</p></section>` : ""}
+    <section class="card">${head("Cet appareil")}<button class="btn bad" data-act="logout">Quitter l'administration</button></section>`;
+}
+function render() {
+  const main = $("#main");
+  $("#badge").hidden = !DB;
+  $("#asbar").hidden = !viewAs;
+  if (!V) { $("#nav").hidden = true; main.className = ""; main.innerHTML = locked(); return; }
+  if (viewAs) $("#asname").textContent = V.names[me] || "un joueur";
+  $("#sub").textContent = `Football, saison ${V.season}`;
+  $("#nav").hidden = false;
+  $("#nav").innerHTML = PAGES.map(([k, l, i]) => `<button data-page="${k}" ${k === (SUB[page] || page) ? `aria-current="page"` : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${i}</svg>${l}</button>`).join("");
+  main.className = "cols";
+  main.innerHTML = ({ home: pageHome, games: pageGames, squad: pageSquad, tour: pageTour, team: pageTeam, more: pageMore, fees: () => feesCard(false), venues: pageVenues, kit: pageKit, settings: DB ? pageSettings : pageMore }[page])();
+}
+function gameSheet(key) {
+  const m = V.matches.find((x) => x.key === key), v = V.venues[m.venue], opp = V.table.find((t) => t.id === m.opp_id), P = m.presence;
+  const none = V.players.filter((p) => ![...P.yes, ...P.no, ...P.maybe].includes(p.id)).sort(byName);
+  const group = (l, ids, c) => (ids.length ? `<div class="lab">${l} (${ids.length})</div><div class="names">${ids.map((x) => (typeof x === "string" ? player(x) : x)).map((p) => nameTag(p, c, DB ? `data-pres="${esc(key)}|${esc(p.id)}"` : "", m.when[p.id] ? `<small class="w ${m.when[p.id]}">${ANSWERS.find((a) => a[0] === m.when[p.id])[1]}</small>` : "")).join("")}</div>` : "");
+  const who = (k) => Object.entries(m.stats).filter(([, s]) => s[k]).sort((a, b) => b[1][k] - a[1][k]).map(([id, s]) => `${V.names[id] || id}${s[k] > 1 ? ` ×${s[k]}` : ""}`).join(", ");
+  const goals = Object.values(m.stats).reduce((a, s) => a + (s.g || 0), 0);
+  sheet(esc(m.opp), `<div><span class="tag ${m.type}">${esc(compLabel(m))}</span></div>
+    <p>${esc(longDay(m.date))}, ${m.home ? "à domicile" : "à l'extérieur"}</p>
+    ${m.res ? `<div class="count">${m.gf}-${m.ga} <small>${{ V: "Victoire", N: "Match nul", D: "Défaite" }[m.res]}${m.ff ? " par forfait" : ""}</small></div>` : `<div class="times"><span><small>Rendez-vous</small>${esc(m.rdv ? hour(m.rdv) : "–")}</span><span><small>Coup d'envoi</small>${esc(m.time ? hour(m.time) : "–")}</span></div>`}
+    ${who("g") ? `<div><div class="lab">Buts</div>${esc(who("g"))}</div>` : ""}${who("a") ? `<div><div class="lab">Passes décisives</div>${esc(who("a"))}</div>` : ""}
+    ${DB && m.res && !m.ff ? `<button class="btn gold" data-act="edit-stats" data-key="${esc(key)}">${goals ? `Buts et passes (${goals}/${m.gf} buts attribués)` : "Saisir les buts et les passes"}</button>` : ""}
+    ${opp ? `<div class="kitline"><span>${opp.rank}<sup>e</sup>, ${opp.pts} pts</span>${form(opp.form)}</div>` : ""}
+    <button class="link" data-team="${esc(m.opp_id)}">Matchs et stats de ${esc(m.opp)}</button>
+    ${m.note ? `<p>${esc(m.note)}</p>` : ""}
+    ${v ? `<div><b>${esc(place(m))}</b><p class="muted">${esc(v.address)}</p>${v.notes ? `<p>${esc(v.notes)}</p>` : ""}</div>${go(v)}` : m.res ? "" : `<p class="muted">${esc(place(m))}</p>`}
+    ${DB && !m.res ? `<div class="f"><span>Couleur du maillot</span><div class="seg">${[["home", "Bleu"], ["away", "Blanc"], ["", "À confirmer"]].map(([k, l]) => `<button data-jersey="${esc(key)}|${k}" aria-pressed="${(m.jersey || "") === k}">${l}</button>`).join("")}</div></div>`
+      : m.jersey ? `<div class="kitline"><span class="kt ${m.jersey}">${jersey("", m.jersey)}</span>${esc(JERSEY[m.jersey])}, short bleu</div>` : ""}
+    ${group("Présents", P.yes, "ok")}${group("Peut-être", P.maybe, "")}${group("Absents", P.no, "no")}${m.res && !P.yes.length && !DB ? "" : group(m.res ? "Présence non saisie" : "Sans réponse", none, "wait")}
+    ${DB ? `<p class="small muted">Touche un nom pour changer sa réponse : présent, absent, peut-être.</p><button class="btn" data-act="${m.own ? "edit-friendly" : "edit-game"}" data-key="${esc(key)}">${m.own ? "Modifier le match ou le score" : "Modifier l'heure, le rendez-vous, le lieu ou la note"}</button>` : ""}`);
+}
+function editStats(key) {
+  const m = V.matches.find((x) => x.key === key), g = game(key);
+  const list = [...V.players].sort((a, b) => m.presence.yes.includes(b.id) - m.presence.yes.includes(a.id) || byName(a, b));
+  const step = (id, k, l) => `<span class="step" role="group" aria-label="${l}"><button type="button" data-step="${esc(id)}|${k}|-1" aria-label="Moins">−</button><output data-val="${esc(id)}|${k}">${m.stats[id]?.[k] || 0}</output><button type="button" data-step="${esc(id)}|${k}|1" aria-label="Plus">+</button></span>`;
+  sheet(`${esc(m.opp)} ${m.gf}-${m.ga}`, `<form id="form" style="display:grid;gap:12px"><div class="gs head"><span></span><span>Buts</span><span>Passes</span></div>${list.map((p) => `<div class="gs"><b>${esc(p.name)}</b>${step(p.id, "g", `Buts ${esc(p.name)}`)}${step(p.id, "a", `Passes ${esc(p.name)}`)}</div>`).join("")}
+    <p class="small muted">Un but contre son camp de l'adversaire ne se saisit pas. Un joueur avec un but ou une passe est compté présent.</p><button class="btn main">Enregistrer</button></form>`);
+  onSave = () => {
+    const out = {};
+    for (const o of document.querySelectorAll("[data-val]")) { const [id, k] = o.dataset.val.split("|"), n = +o.textContent; if (n) (out[id] ||= {})[k] = n; }
+    const sum = Object.values(out).reduce((a, s) => a + (s.g || 0), 0), as = Object.values(out).reduce((a, s) => a + (s.a || 0), 0);
+    if (sum > m.gf) return toast(`${sum} buts saisis, mais nous en avons marqué ${m.gf}`);
+    if (as > m.gf) return toast(`${as} passes saisies pour ${m.gf} buts`);
+    g.stats = out; for (const id of Object.keys(out)) (g.presence ||= {})[id] = "yes";
+    return save(`Buts et passes ${m.opp}`).then(() => 0);
+  };
+}
+function editFriendly(id) {
+  const f = id ? DB.friendlies.find((x) => x.id === id) : { type: "amical", home: true };
+  formSheet(id ? esc(f.opp) : "Nouveau match", [["", [["opp", "Adversaire", "text", f.opp, { full: 1 }], ["type", "Type", "select", f.type, { options: [["amical", "Amical"], ["coupe", "Coupe"]] }], ["comp", "Nom de la compétition", "text", f.comp], ["date", "Date", "date", f.date], ["time", "Coup d'envoi", "time", f.time],
+    ["home", "On joue", "select", f.home === false ? "0" : "1", { options: [["1", "À domicile"], ["0", "À l'extérieur"]] }], ["venue", "Terrain", "select", f.venue, { options: [["", "À confirmer"], ...Object.entries(V.venues).map(([k, v]) => [k, v.name])] }]]],
+    ["Score, après le match", [["gf", "Nos buts", "number", f.gf], ["ga", "Leurs buts", "number", f.ga]]]],
+    (d) => {
+      if (!d.opp.trim() || !d.date) return toast("Il faut un adversaire et une date");
+      if ((d.gf === "") !== (d.ga === "")) return toast("Saisis les deux scores, ou aucun");
+      Object.assign(f, d, { opp: d.opp.trim(), comp: d.comp.trim(), home: d.home === "1", gf: d.gf === "" ? null : +d.gf, ga: d.ga === "" ? null : +d.ga });
+      if (!id) { f.id = `m-${Date.now().toString(36)}`; DB.friendlies.push(f); }
+      return save(`Match ${f.opp}`);
+    }, id ? ["Supprimer", () => { DB.friendlies = DB.friendlies.filter((x) => x.id !== id); delete DB.games[id]; return save(`Match ${f.opp} supprimé`); }] : null);
+}
+function playerSheet(id) {
+  if (DB) return editPlayer(DB.players.find((p) => p.id === id));
+  const p = player(id), done = V.matches.filter((m) => m.res);
+  const line = (l, v) => `<div class="row two" style="padding-inline:0"><span class="t">${l}</span><span>${v}</span></div>`, st = (ok, a, b) => `<span class="st${ok ? " ok" : ""}">${ok ? a : b}</span>`;
+  sheet(`${esc(p.name)} <span class="muted">${esc(p.gk ? p.gk_number : p.number ?? "")}</span>`, `<p>${esc(POS[p.position] || p.position)}${p.captain ? ", capitaine" : ""}${p.gk && p.number ? `, n° ${esc(p.number)} dans le champ` : ""}</p>
+    <div>${line("Matchs joués", played(id, done).length)}${line("Buts", total(id, done, "g"))}${line("Passes décisives", total(id, done, "a"))}
+    ${line("Cotisation", st(p.paid, "À jour", "En attente"))}${line("Licence", st(p.licence, "Validée", "En attente"))}${line("Équipement", `<span class="st k-${p.kit.status}">${KIT_STATUS.find((s) => s[0] === p.kit.status)[1]}</span>`)}</div>`);
+}
+function editPlayer(p) {
+  const isNew = !p; p = p || { kit: { status: "none" } };
+  const k = p.kit || {}, g = p.kit_gk, S = DB.settings, lic = ((DB.licences || {})[S.season] || {})[p.id], fee = ((DB.fees || {})[S.season] || {})[p.id];
+  const sizes = { options: ["", "XS", "S", "M", "L", "XL", "XXL"].map((s) => [s, s || "–"]) };
+  formSheet(isNew ? "Nouveau joueur" : esc(displayName(p)), [
+    ["", [["first", "Prénom", "text", p.first], ["last", "Nom", "text", p.last], ["display", "Surnom affiché", "text", p.display], ["position", "Poste", "select", p.position, { options: [["", "–"], ...Object.entries(POS)] }], ["captain", "Capitaine", "check", p.captain]]],
+    ["Licence et cotisation", [["licence", "Numéro de licence", "text", p.licence], ["born", "Date de naissance", "date", p.born], ["lic_ok", `Licence ${esc(S.season)} validée`, "check", lic], ["fee_ok", `Cotisation ${esc(S.season)} payée`, "check", fee]]],
+    ["Équipement", [["status", "Statut", "select", k.status || "none", { options: KIT_STATUS }], ["missing", "Ce qui manque", "text", k.missing], ["number", "Numéro", "number", k.number], ["print", "Flocage", "text", k.print], ["initials", "Initiales", "text", k.initials], ["jersey", "Taille maillots", "select", k.jersey, sizes], ["shorts", "Taille short", "select", k.shorts, sizes], ["track_top", "Haut survêtement", "select", k.track_top, sizes], ["track_bottom", "Bas survêtement", "select", k.track_bottom, sizes],
+      ["note", "Remarque (visible par toi seul)", "text", k.note, { full: 1 }], ["is_gk", "Gardien (maillot vert en plus)", "check", g],
+      ...(g ? [["gk_number", "Numéro gardien", "number", g.number], ["gk_jersey", "Taille gardien", "select", g.jersey, sizes]] : [])]],
+  ], (d) => {
+    if (!d.first.trim()) return toast("Le prénom est obligatoire");
+    if (isNew) { let id = slug(d.first), n = 2; while (DB.players.some((x) => x.id === id)) id = `${slug(d.first)}-${n++}`; p.id = id; p.active = true; p.code = newCode(); DB.players.push(p); }
+    Object.assign(p, { first: d.first.trim(), last: d.last.trim().toUpperCase(), display: d.display.trim() || undefined, position: d.position, captain: d.captain, licence: d.licence.trim(), born: d.born });
+    p.kit = { ...k, number: d.number === "" ? null : +d.number, print: d.print, initials: d.initials, jersey: d.jersey, shorts: d.shorts, track_top: d.track_top, track_bottom: d.track_bottom, note: d.note, status: d.status, missing: d.status === "partial" ? d.missing.trim() : "" };
+    p.kit_gk = d.is_gk ? { print: d.print, ...(g || {}), number: d.gk_number === undefined ? 1 : d.gk_number === "" ? null : +d.gk_number, jersey: d.gk_jersey ?? d.jersey } : undefined;
+    mark("licences", p.id, d.lic_ok); mark("fees", p.id, d.fee_ok);
+    return save(`${displayName(p)} : fiche mise à jour`);
+  }, isNew ? null : ["Désactiver", () => { p.active = false; return save(`${displayName(p)} désactivé`); }]);
+}
+const tourDb = () => DB.tournaments.find((t) => t.id === tourId);
+const TOUR_STEPS = ["Liste de participants", "Inscription", "Transport", "Hébergement", "Transport local", "Acompte", "Adhésion SCS"];
+function editTour(isNew) {
+  const T = isNew ? { items: TOUR_STEPS.map((label) => ({ label, done: false, per_player: false, done_by: [] })), participants: [], costs: [] } : tourDb();
+  formSheet(isNew ? "Nouveau tournoi" : "Tournoi", [["", [["name", "Nom", "text", T.name, { full: 1 }], ["place", "Lieu", "text", T.place, { full: 1 }], ["start", "Début", "date", T.start], ["end", "Fin", "date", T.end]]]],
+    (d) => {
+      if (!d.name.trim()) return toast("Le nom est obligatoire");
+      if (d.start && d.end && d.end < d.start) return toast("La fin est avant le début");
+      Object.assign(T, d, { name: d.name.trim() });
+      if (isNew) { let id = slug(d.name) || "tournoi", n = 2; while (DB.tournaments.some((x) => x.id === id)) id = `${slug(d.name)}-${n++}`; T.id = id; DB.tournaments.push(T); tourId = id; page = "tour"; }
+      return save(`Tournoi ${T.name}`);
+    }, isNew ? null : ["Supprimer", () => { DB.tournaments = DB.tournaments.filter((t) => t !== T); tourId = null; return save(`Tournoi ${T.name} supprimé`); }]);
+}
+function editItem(x) {
+  const T = tourDb(), i = x === null ? { label: "", done_by: [] } : T.items[x], people = (T.participants || []).map((id) => DB.players.find((p) => p.id === id)).filter(Boolean);
+  formSheet(x === null ? "Nouvelle étape" : esc(i.label), [["", [["label", "Étape", "text", i.label, { full: 1 }], ["due", "À faire avant le", "date", i.due], ["note", "Précision", "text", i.note], ["per_player", "À suivre joueur par joueur", "check", i.per_player], ...(i.per_player ? [] : [["done", "C'est fait", "check", i.done]])]],
+    ...(i.per_player ? [["Fait par", people.map((p) => ["p_" + p.id, esc(displayName(p)), "check", i.done_by?.includes(p.id)])]] : [])],
+    (d) => { if (!d.label.trim()) return toast("Donne un nom à l'étape"); Object.assign(i, { label: d.label.trim(), due: d.due, note: d.note, per_player: d.per_player, done: !!d.done }); if (people.some((p) => "p_" + p.id in d)) i.done_by = people.filter((p) => d["p_" + p.id]).map((p) => p.id); if (x === null) T.items.push(i); return save(`${T.name} : ${i.label}`); },
+    x === null ? null : ["Supprimer", () => { T.items.splice(x, 1); return save(`${T.name} : étape supprimée`); }]);
+}
+function editCost(x) {
+  const T = tourDb(), c = x === null ? {} : T.costs[x];
+  formSheet(x === null ? "Nouvelle dépense" : esc(c.label), [["", [["label", "Dépense", "text", c.label, { full: 1 }], ["amount", "Montant (€)", "number", c.amount], ["note", "Payé par, remarque", "text", c.note]]]],
+    (d) => { if (!d.label.trim()) return toast("Donne un nom à la dépense"); Object.assign(c, { label: d.label.trim(), amount: +d.amount || 0, note: d.note }); if (x === null) (T.costs ||= []).push(c); return save(`${T.name} : ${c.label}`); },
+    x === null ? null : ["Supprimer", () => { T.costs.splice(x, 1); return save(`${T.name} : dépense supprimée`); }]);
+}
+
+/* ---------- admin data (GitHub, or the local preview server) ---------- */
+const b64dec = (s) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g, "")), (c) => c.charCodeAt(0)));
+const b64enc = (s) => { let o = ""; for (const x of new TextEncoder().encode(s)) o += String.fromCharCode(x); return btoa(o); };
+const DATA = "football/data";              // folder in the private repo
+async function gh(path, opts = {}) {
+  const base = LOCAL && admin.token === "local" ? "/api" : `https://api.github.com/repos/${admin.repo}`;
+  const r = await fetch(base + path, { cache: "no-store", ...opts, headers: { Authorization: `Bearer ${admin.token}`, Accept: "application/vnd.github+json" } });
+  if (!r.ok) throw Object.assign(new Error(r.status === 401 ? "Clé refusée" : r.status === 404 ? "Données introuvables avec cette clé" : `Erreur GitHub ${r.status}`), { status: r.status });
+  return r.json();
+}
+async function loadAdmin() {
+  const [d, l] = await Promise.all([gh(`/contents/${DATA}/db.json`), gh(`/contents/${DATA}/league.json`)]);
+  DB = migrate(JSON.parse(b64dec(d.content))); dbSha = d.sha; LEAGUE = JSON.parse(b64dec(l.content)); V = buildView(DB, LEAGUE);
+}
+let saving = Promise.resolve();
+function save(msg, keepSheet) {                 // one write at a time, always from the latest state
+  V = buildView(DB, LEAGUE);
+  if (!keepSheet) closeSheet();
+  render();
+  saving = saving.then(async () => {
+    try {
+      const j = await gh(`/contents/${DATA}/db.json`, { method: "PUT", body: JSON.stringify({ message: msg, content: b64enc(JSON.stringify(DB, null, 1) + "\n"), sha: dbSha }) });
+      dbSha = j.content.sha; toast("Enregistré");
+    } catch (e) {
+      toast(e.status === 409 ? "Modifié ailleurs entre-temps : recommence" : `Pas enregistré : ${e.message}`);
+      try { await loadAdmin(); render(); } catch { /* keep what is on screen */ }
+    }
+  });
+  return saving;
+}
+
+/* ---------- actions ---------- */
+const askAdmin = () => formSheet("Administration", [["", [["repo", "Dépôt privé", "text", admin?.repo || "aybsaadaoui/tcpr-robot", { full: 1 }], ["token", "Clé GitHub", "password", "", { full: 1 }]]]], async (d) => {
+    admin = { repo: d.repo.trim(), token: d.token.trim() };
+    try { await loadAdmin(); store.set("admin", JSON.stringify(admin)); closeSheet(); render(); } catch (e) { admin = null; toast(e.message); }
+  });
+
+const ACT = {
+  close: closeSheet,
+  danger: (b) => { if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Toucher encore pour confirmer"; return; } onSave.danger(); },
+  admin: async () => {
+    // same address as the tennis app: if its key is on this phone, use it instead of asking again
+    try { const s = JSON.parse(localStorage.getItem("tcpr-robot-settings") || "{}"); if (s.token) { admin = { repo: s.repo, token: s.token }; await loadAdmin(); store.set("admin", JSON.stringify(admin)); location.hash ? ACT["as-admin"]() : render(); return; } } catch { admin = null; }
+    askAdmin();
+  },
+  logout: () => { store.set("admin", null); location.reload(); },
+  "add-player": () => editPlayer(null),
+  "edit-game": (b) => {
+    const key = b.dataset.key, m = V.matches.find((x) => x.key === key), g = DB.games[key] || {};
+    formSheet(esc(m.opp), [["", [["time", "Coup d'envoi (vide : heure FSGT)", "time", g.time], ["rdv", `Rendez-vous (vide : ${DB.settings.rdv} min avant)`, "time", g.rdv], ["venue", "Terrain", "select", g.venue, { full: 1, options: [["", "Celui du site FSGT"], ...Object.entries(V.venues).map(([k, v]) => [k, v.name])] }], ["note", "Note pour l'équipe", "area", g.note]]]],
+      (d) => { (DB.games ||= {})[key] = { ...g, time: d.time, rdv: d.rdv, venue: d.venue, note: d.note.trim() }; return save(`Match ${m.opp} modifié`); });
+  },
+  "edit-settings": () => {
+    const S = DB.settings;
+    formSheet("Réglages", [["", [["season", "Saison", "text", S.season], ["fee", "Cotisation (€)", "number", S.fee], ["rdv", "Rendez-vous (minutes avant)", "number", S.rdv], ["payee", "Compte à créditer", "text", S.payee, { full: 1 }], ["wa_group", "Groupe WhatsApp", "text", S.wa_group], ["fsgt_group", "N° championnat FSGT (g=)", "text", S.fsgt_group], ["team", "Nom de l'équipe sur le site FSGT", "text", S.team, { full: 1 }], ["wa_live", "Envoyer dans le groupe (sinon : test)", "check", S.wa_live]]]],
+      (d) => { Object.assign(S, d, { fee: +d.fee || 0, rdv: Math.max(0, +d.rdv || 0) }); return save("Réglages modifiés"); });
+  },
+  "add-tour": () => editTour(true),
+  "edit-tour": () => editTour(false),
+  "all-tours": () => { tourId = null; render(); window.scrollTo(0, 0); },
+  "edit-stats": (b) => editStats(b.dataset.key),
+  "add-friendly": () => editFriendly(null),
+  "edit-friendly": (b) => editFriendly(b.dataset.key),
+  back: () => { const p = trail.pop(); page = p?.page || "games"; teamId = p?.teamId || null; render(); window.scrollTo(0, p?.y || 0); },
+  "as-admin": () => { store.set("code", null); history.replaceState(null, "", location.pathname); location.reload(); },
+  "add-item": () => editItem(null),
+  "tour-people": () => {
+    const T = tourDb();
+    formSheet("Participants", [["", DB.players.filter((p) => p.active !== false).map((p) => ["p_" + p.id, esc(displayName(p)), "check", T.participants?.includes(p.id)])]],
+      (d) => { T.participants = Object.keys(d).filter((k) => d[k]).map((k) => k.slice(2)); return save("Participants du tournoi modifiés"); });
+  },
+  "add-cost": () => editCost(null),
+  "add-venue": () => editVenue(null),
+  "copy-order": () => copy(`Commande SLB Clamart Sports\n${DB.players.filter((p) => p.active !== false && (p.kit?.status || "none") === "none").map((p) => `- ${orderText(p)}`).join("\n")}`, "Commande copiée"),
+};
+async function copy(t, msg) { try { await navigator.clipboard.writeText(t); toast(msg); } catch { sheet("À copier", `<code style="white-space:pre-wrap">${esc(t)}</code>`); } }
+function editVenue(k) {
+  const v = k ? V.venues[k] : {};
+  formSheet(k ? esc(v.name) : "Nouveau terrain", [["", [["name", "Nom", "text", v.name, { full: 1 }], ["address", "Adresse", "text", v.address, { full: 1 }], ["surface", "Surface", "text", v.surface, { full: 1 }], ["notes", "Parking, code d'entrée, vestiaires…", "area", v.notes]]]],
+    (d) => { if (!d.name.trim()) return toast("Le nom est obligatoire"); (DB.venues ||= {})[k || slug(d.name)] = d; return save(`Terrain ${d.name} modifié`); });
+}
+const game = (key) => ((DB.games ||= {})[key] ||= {});
+
+document.addEventListener("click", (e) => {
+  if (e.target.id === "scrim") return closeSheet();
+  const b = e.target.closest("[data-page],[data-mt],[data-game],[data-player],[data-act],[data-fee],[data-lic],[data-pres],[data-jersey],[data-item],[data-cost],[data-venue],[data-link],[data-renew],[data-as],[data-revive],[data-team],[data-tour],[data-cal],[data-mo],[data-round],[data-st],[data-step],[data-zone],[data-spot]");
+  if (!b) return;
+  const d = b.dataset;
+  if (d.mt) matchTab = d.mt;
+  if (d.step) { const [id, k, n] = d.step.split("|"), o = document.querySelector(`[data-val="${id}|${k}"]`); o.textContent = Math.min(20, Math.max(0, +o.textContent + +n)); return; }
+  if (d.zone) { mapZone = d.zone; return render(); }
+  if (d.spot) { const c = document.getElementById(`v-${d.spot}`); c?.scrollIntoView({ behavior: "smooth", block: "center" }); c?.classList.add("flash"); setTimeout(() => c?.classList.remove("flash"), 1600); return; }
+  if (d.cal) { calMode = d.cal; store.set("cal", d.cal); return render(); }
+  if (d.mo) { calRef = d.mo === "0" ? null : new Date(calRef.getFullYear(), calRef.getMonth() + +d.mo, 1); return render(); }
+  if (d.round) { roundN = +d.round; return render(); }
+  if (d.st) { statType = d.st; return render(); }
+  if (d.team) { trail.push({ page, teamId, y: window.scrollY }); page = "team"; teamId = d.team; closeSheet(); render(); window.scrollTo(0, 0); return; }
+  if (d.tour) { page = "tour"; tourId = d.tour; closeSheet(); render(); window.scrollTo(0, 0); return; }
+  if (d.page || d.mt) { if (d.page) { page = d.page; tourId = null; trail.length = 0; } render(); window.scrollTo(0, 0); return; }
+  if (d.game) return gameSheet(d.game);
+  if (d.player) return playerSheet(d.player);
+  if (d.act) return ACT[d.act](b);
+  if (!DB) return;
+  const nm = (id) => displayName(DB.players.find((p) => p.id === id));
+  if (d.fee) { const p = player(d.fee); mark("fees", p.id, !p.paid); return save(`Cotisation ${p.name} : ${p.paid ? "en attente" : "payée"}`); }
+  if (d.lic) { const p = player(d.lic); mark("licences", p.id, !p.licence); return save(`Licence ${p.name} : ${p.licence ? "en attente" : "validée"}`); }
+  if (d.pres) {
+    const [key, id] = d.pres.split("|"), g = game(key), P = (g.presence ||= {}), nxt = { undefined: "yes", yes: "no", no: "maybe" }[P[id]];
+    if (nxt) P[id] = nxt; else delete P[id];
+    // before kick-off, remember when the answer was given (the last change counts)
+    const m = V.matches.find((x) => x.key === key), now = Date.now();
+    if (!m.res && now < kickoffMs(m.date, m.time)) { if (nxt) (g.answers ||= {})[id] = new Date(now).toISOString(); else if (g.answers) delete g.answers[id]; }
+    save(`Présence ${nm(id)}`, true); return gameSheet(key);
+  }
+  if (d.jersey !== undefined) { const [key, j] = d.jersey.split("|"); game(key).jersey = j || null; save("Couleur du maillot", true); return gameSheet(key); }
+  if (d.item) return editItem(+d.item);
+  if (d.cost) return editCost(+d.cost);
+  if (d.venue) return editVenue(d.venue);
+  if (d.as) { const p = DB.players.find((x) => x.id === d.as); location.hash = `${p.id}-${p.code}`; return; }
+  if (d.revive) { const p = DB.players.find((x) => x.id === d.revive); p.active = true; return save(`${displayName(p)} réactivé`); }
+  if (d.link) { const p = DB.players.find((x) => x.id === d.link); return copy(`${location.origin}${location.pathname}#${p.id}-${p.code}`, `Lien de ${displayName(p)} copié`); }
+  if (d.renew) {
+    if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Confirmer ?"; return; }
+    const p = DB.players.find((x) => x.id === d.renew); p.code = newCode(); return save(`Nouveau lien pour ${displayName(p)}`);
+  }
+});
+document.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!onSave) return;
+  const d = {};
+  for (const el of e.target.elements) if (el.name) d[el.name] = el.type === "checkbox" ? el.checked : el.value;
+  await onSave(d);
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSheet(); else if (e.key === "Enter" && e.target.matches("tr[tabindex],g[tabindex]")) e.target.dispatchEvent(new MouseEvent("click", { bubbles: true })); });
+
+/* ---------- start ---------- */
+async function start() {
+  const given = codeFrom(location.hash), code = given || (admin ? null : store.get("code"));
+  viewAs = !!(admin && given);                      // the admin opened a player's link: show exactly what the player sees
+  if (code) {
+    try {
+      const r = await fetch(`data.json?t=${Date.now()}`);
+      const o = r.ok ? await openView(await r.json(), code) : null;
+      if (o) {
+        V = o.view; me = o.me; if (!viewAs) store.set("code", code);
+        // keep the code in the address: "Add to Home Screen" then saves a working icon
+        if (!given) history.replaceState(null, "", `#${me}-${code}`);
+      } else if (r.ok) failed = "Ce lien ne fonctionne plus. Demande un nouveau lien au responsable de l'équipe.";
+      else failed = "Le site n'est pas encore prêt. Réessaie plus tard.";
+    } catch { failed = "Impossible de charger les données. Vérifie ta connexion et réessaie."; }
+  }
+  if (admin && !viewAs) { try { await loadAdmin(); } catch (e) { toast(`Administration : ${e.message}`); } }
+  render();
+}
+// Android: installs like an app and shares the browser's storage. Not on iPhone: there the icon must keep the
+// personal code of the current address, and a manifest would replace it with the bare address.
+if (/android/i.test(navigator.userAgent)) document.head.append(Object.assign(document.createElement("link"), { rel: "manifest", href: "app.webmanifest" }));
+window.addEventListener("hashchange", () => location.reload());
+start();
