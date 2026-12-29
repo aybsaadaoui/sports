@@ -144,7 +144,7 @@ function sheet(title, body) {
 function closeSheet() { $("#sheet").classList.remove("on"); $("#scrim").classList.remove("on"); onSave = null; }
 function field([k, label, type, val, extra]) {
   const id = "f-" + k.replace(/\W/g, "-");
-  if (type === "check") return `<div class="f sw full"><label for="${id}">${label}</label><input type="checkbox" id="${id}" name="${k}" ${val ? "checked" : ""}></div>`;
+  if (type === "check") return `<div class="f sw full"><label for="${id}">${label}</label><input type="checkbox" id="${id}" name="${k}" ${val ? "checked" : ""}></div>${extra?.hint ? `<p class="small muted full">${extra.hint}</p>` : ""}`;
   const cls = `f${extra?.full || type === "area" ? " full" : ""}`;
   if (type === "select") return `<div class="${cls}"><label for="${id}">${label}</label><select id="${id}" name="${k}">${extra.options.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val ?? "") ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>`;
   if (type === "area") return `<div class="${cls}"><label for="${id}">${label}</label><textarea id="${id}" name="${k}" rows="3">${esc(val)}</textarea></div>`;
@@ -386,10 +386,11 @@ function pageTour() {
   const spent = T.costs.reduce((a, c) => a + Number(c.amount || 0), 0), el = DB ? "button" : "div";
   return `<div class="span"><button class="link" data-act="all-tours">‹ Tous les tournois</button><h1 class="title">${esc(T.name)}</h1><div class="facts"><span>${esc([T.place, tourDates(T)].filter(Boolean).join(", "))}</span>${T.start && !tourOver(T) ? `<b class="gold">${esc(inDays(T.start))}</b>` : ""}${DB ? `<button class="link" data-act="edit-tour">Modifier</button>` : ""}</div></div>
     <section class="card flush">${head("Préparation")}<div style="padding:0 16px 14px;display:grid;gap:10px"><div class="count">${n}<small>/${T.items.length} étapes prêtes</small></div>${meter(n, T.items.length)}</div>
-      ${T.items.map((i, x) => { const ok = itemDone(i, T), wait = i.per_player ? people.filter((p) => !i.done_by.includes(p.id)) : [];
-        const info = [i.per_player && people.length ? `${i.done_by.length}/${people.length}` : "", i.due && !ok ? `avant le ${shortDay(i.due)}` : "", i.note || ""].filter(Boolean).join(", ");
-        return `<${el} class="check" ${DB ? `data-item="${x}"` : ""}><span class="tick${ok ? " ok" : ""}">${tick}</span><span><span class="t" style="font-weight:600">${esc(i.label)}</span>${info ? `<br><span class="small muted">${esc(info)}</span>` : ""}
-          ${!ok && wait.length ? `<span class="names" style="margin-top:6px">${wait.map((p) => nameTag(p, "wait")).join("")}</span>` : ""}</span><span class="small muted">${ok ? "Prêt" : "En cours"}</span></${el}>`; }).join("")}
+      ${T.items.map((i, x) => { const ok = itemDone(i, T), late = i.per_player ? people.filter((p) => !i.done_by.includes(p.id)) : [], did = i.per_player ? people.filter((p) => i.done_by.includes(p.id)) : [];
+        const info = [i.per_player && people.length ? `${did.length}/${people.length}` : "", i.due && !ok ? `avant le ${shortDay(i.due)}` : "", i.note || ""].filter(Boolean).join(", ");
+        const tag = (p, c) => nameTag(p, c, DB ? `data-did="${x}|${esc(p.id)}"` : "");
+        return `<div class="step1"><${el} class="check" ${DB ? `data-item="${x}"` : ""}><span class="tick${ok ? " ok" : ""}">${tick}</span><span><span class="t" style="font-weight:600">${esc(i.label)}</span>${info ? `<br><span class="small muted">${esc(info)}</span>` : ""}</span><span class="small muted">${ok ? "Prêt" : "En cours"}</span></${el}>
+          ${i.per_player && (DB || late.length) ? `<div class="who">${people.length ? `<div class="names">${late.map((p) => tag(p, "wait")).join("")}${DB ? did.map((p) => tag(p, "ok")).join("") : ""}</div>${DB ? `<p class="small muted">Touche un nom quand c'est fait.</p>` : ""}` : DB ? `<p class="small muted">Choisis d'abord les participants pour suivre cette étape joueur par joueur.</p><button class="btn" data-act="tour-people">Choisir les participants</button>` : ""}</div>` : ""}</div>`; }).join("")}
       ${DB ? `<div class="foot"><button class="btn" data-act="add-item">Ajouter une étape</button></div>` : ""}</section>
     <div class="stack"><section class="card">${head("Participants", `<span class="muted">${people.length}</span>`)}${people.length ? `<div class="names">${people.map((p) => nameTag(p, "ok")).join("")}</div>` : `<p class="muted">La liste des participants n'est pas encore remplie.</p>`}
       ${DB ? `<button class="btn" data-act="tour-people">Choisir les participants</button>` : ""}</section>
@@ -501,11 +502,13 @@ function playerSheet(id) {
   const line = (l, v) => `<div class="row two" style="padding-inline:0"><span class="t">${l}</span><span>${v}</span></div>`, st = (ok, a, b) => `<span class="st${ok ? " ok" : ""}">${ok ? a : b}</span>`;
   sheet(`${esc(p.name)} <span class="muted">${esc(p.gk ? p.gk_number : p.number ?? "")}</span>`, `${V.portraits?.files[p.id] ? face(p, "big") : ""}<p>${esc(POS[p.position] || p.position)}${p.captain ? ", capitaine" : ""}${p.gk && p.number ? `, n° ${esc(p.number)} dans le champ` : ""}</p>
     <div>${line("Matchs joués", played(id, done).length)}${line("Buts", total(id, done, "g"))}${line("Passes décisives", total(id, done, "a"))}
-    ${line("Cotisation", st(p.paid, "À jour", "En attente"))}${line("Licence", st(p.licence, "Validée", "En attente"))}${line("Équipement", `<span class="st k-${p.kit.status}">${KIT_STATUS.find((s) => s[0] === p.kit.status)[1]}</span>`)}</div>`);
+    ${line("Cotisation", st(p.paid, "À jour", "En attente"))}${line("Licence", st(p.licence, "Validée", "En attente"))}${line("Équipement", `<span class="st k-${p.kit.status}">${KIT_STATUS.find((s) => s[0] === p.kit.status)[1]}</span>`)}</div>
+    ${V.tournaments.filter((t) => !tourOver(t) && t.participants.includes(id)).map((t) => `<div><div class="lab">${esc(t.name)}</div>${t.items.filter((i) => i.per_player).map((i) => line(esc(i.label), st(i.done_by.includes(id), "Fait", "En attente"))).join("") || line("Participant", st(true, "Oui", ""))}</div>`).join("")}`);
 }
 function editPlayer(p) {
   const isNew = !p; p = p || { kit: { status: "none" } };
   const k = p.kit || {}, g = p.kit_gk, S = DB.settings, lic = ((DB.licences || {})[S.season] || {})[p.id], fee = ((DB.fees || {})[S.season] || {})[p.id];
+  const tours = DB.tournaments.filter((t) => !tourOver(t));
   const sizes = { options: ["", "XS", "S", "M", "L", "XL", "XXL"].map((s) => [s, s || "–"]) };
   formSheet(isNew ? "Nouveau joueur" : esc(displayName(p)), [
     ["", [["first", "Prénom", "text", p.first], ["last", "Nom", "text", p.last], ["display", "Surnom affiché", "text", p.display], ["position", "Poste", "select", p.position, { options: [["", "–"], ...Object.entries(POS)] }], ["captain", "Capitaine", "check", p.captain]]],
@@ -513,6 +516,7 @@ function editPlayer(p) {
     ["Équipement", [["status", "Statut", "select", k.status || "none", { options: KIT_STATUS }], ["missing", "Ce qui manque", "text", k.missing], ["number", "Numéro", "number", k.number], ["print", "Flocage", "text", k.print], ["initials", "Initiales", "text", k.initials], ["jersey", "Taille maillots", "select", k.jersey, sizes], ["shorts", "Taille short", "select", k.shorts, sizes], ["track_top", "Haut survêtement", "select", k.track_top, sizes], ["track_bottom", "Bas survêtement", "select", k.track_bottom, sizes],
       ["note", "Remarque (visible par toi seul)", "text", k.note, { full: 1 }], ["is_gk", "Gardien (maillot vert en plus)", "check", g],
       ...(g ? [["gk_number", "Numéro gardien", "number", g.number], ["gk_jersey", "Taille gardien", "select", g.jersey, sizes]] : [])]],
+    ...(isNew ? [] : tours.map((t) => [esc(t.name), [[`t_${t.id}`, "Participe au tournoi", "check", (t.participants || []).includes(p.id)], ...t.items.flatMap((i, x) => (i.per_player ? [[`i_${x}_${t.id}`, esc(i.label), "check", (i.done_by || []).includes(p.id)]] : []))]])),
   ], (d) => {
     if (!d.first.trim()) return toast("Le prénom est obligatoire");
     if (isNew) { let id = slug(d.first), n = 2; while (DB.players.some((x) => x.id === id)) id = `${slug(d.first)}-${n++}`; p.id = id; p.active = true; p.code = newCode(); DB.players.push(p); }
@@ -520,6 +524,8 @@ function editPlayer(p) {
     p.kit = { ...k, number: d.number === "" ? null : +d.number, print: d.print, initials: d.initials, jersey: d.jersey, shorts: d.shorts, track_top: d.track_top, track_bottom: d.track_bottom, note: d.note, status: d.status, missing: d.status === "partial" ? d.missing.trim() : "" };
     p.kit_gk = d.is_gk ? { print: d.print, ...(g || {}), number: d.gk_number === undefined ? 1 : d.gk_number === "" ? null : +d.gk_number, jersey: d.gk_jersey ?? d.jersey } : undefined;
     mark("licences", p.id, d.lic_ok); mark("fees", p.id, d.fee_ok);
+    const put = (l, on) => (on ? [...new Set([...(l || []), p.id])] : (l || []).filter((y) => y !== p.id));
+    if (!isNew) for (const t of tours) { const steps = t.items.map((i, x) => [i, d[`i_${x}_${t.id}`]]).filter(([i]) => i.per_player); t.participants = put(t.participants, d[`t_${t.id}`] || steps.some(([, on]) => on)); for (const [i, on] of steps) i.done_by = put(i.done_by, on); }
     return save(`${displayName(p)} : fiche mise à jour`);
   }, isNew ? null : ["Désactiver", () => { p.active = false; return save(`${displayName(p)} désactivé`); }]);
 }
@@ -537,10 +543,10 @@ function editTour(isNew) {
     }, isNew ? null : ["Supprimer", () => { DB.tournaments = DB.tournaments.filter((t) => t !== T); tourId = null; return save(`Tournoi ${T.name} supprimé`); }]);
 }
 function editItem(x) {
-  const T = tourDb(), i = x === null ? { label: "", done_by: [] } : T.items[x], people = (T.participants || []).map((id) => DB.players.find((p) => p.id === id)).filter(Boolean);
-  formSheet(x === null ? "Nouvelle étape" : esc(i.label), [["", [["label", "Étape", "text", i.label, { full: 1 }], ["due", "À faire avant le", "date", i.due], ["note", "Précision", "text", i.note], ["per_player", "À suivre joueur par joueur", "check", i.per_player], ...(i.per_player ? [] : [["done", "C'est fait", "check", i.done]])]],
-    ...(i.per_player ? [["Fait par", people.map((p) => ["p_" + p.id, esc(displayName(p)), "check", i.done_by?.includes(p.id)])]] : [])],
-    (d) => { if (!d.label.trim()) return toast("Donne un nom à l'étape"); Object.assign(i, { label: d.label.trim(), due: d.due, note: d.note, per_player: d.per_player, done: !!d.done }); if (people.some((p) => "p_" + p.id in d)) i.done_by = people.filter((p) => d["p_" + p.id]).map((p) => p.id); if (x === null) T.items.push(i); return save(`${T.name} : ${i.label}`); },
+  const T = tourDb(), i = x === null ? { label: "", done_by: [] } : T.items[x];
+  formSheet(x === null ? "Nouvelle étape" : esc(i.label), [["", [["label", "Étape", "text", i.label, { full: 1 }], ["due", "À faire avant le", "date", i.due], ["note", "Précision", "text", i.note], ["per_player", "À suivre joueur par joueur", "check", i.per_player, { hint: "Les participants s'affichent sous l'étape : tu touches le nom de chacun quand il l'a fait." }], ...(i.per_player ? [] : [["done", "C'est fait", "check", i.done]])]],
+    ],
+    (d) => { if (!d.label.trim()) return toast("Donne un nom à l'étape"); Object.assign(i, { label: d.label.trim(), due: d.due, note: d.note, per_player: d.per_player, done: !!d.done }); i.done_by ||= []; if (x === null) T.items.push(i); return save(`${T.name} : ${i.label}`); },
     x === null ? null : ["Supprimer", () => { T.items.splice(x, 1); return save(`${T.name} : étape supprimée`); }]);
 }
 function editCost(x) {
@@ -646,9 +652,10 @@ const ACT = {
   "add-item": () => editItem(null),
   "tour-people": () => {
     const T = tourDb();
-    formSheet("Participants", [["", DB.players.filter((p) => p.active !== false).map((p) => ["p_" + p.id, esc(displayName(p)), "check", T.participants?.includes(p.id)])]],
+    formSheet(`Participants <button type="button" class="link" data-act="check-all">Tout cocher</button>`, [["", DB.players.filter((p) => p.active !== false).map((p) => ["p_" + p.id, esc(displayName(p)), "check", T.participants?.includes(p.id)])]],
       (d) => { T.participants = Object.keys(d).filter((k) => d[k]).map((k) => k.slice(2)); return save("Participants du tournoi modifiés"); });
   },
+  "check-all": () => { const l = [...document.querySelectorAll("#form input[type=checkbox]")], on = l.some((c) => !c.checked); l.forEach((c) => { c.checked = on; }); },
   "add-cost": () => editCost(null),
   "add-venue": () => editVenue(null),
   "copy-order": () => copy(`Commande SLB Clamart Sports\n${DB.players.filter((p) => p.active !== false && (p.kit?.status || "none") === "none").map((p) => `- ${orderText(p)}`).join("\n")}`, "Commande copiée"),
@@ -663,7 +670,7 @@ const game = (key) => ((DB.games ||= {})[key] ||= {});
 
 document.addEventListener("click", (e) => {
   if (e.target.id === "scrim") return closeSheet();
-  const b = e.target.closest("[data-page],[data-mt],[data-game],[data-player],[data-act],[data-fee],[data-lic],[data-pres],[data-jersey],[data-item],[data-cost],[data-venue],[data-link],[data-renew],[data-as],[data-revive],[data-team],[data-tour],[data-cal],[data-mo],[data-round],[data-st],[data-step],[data-zone],[data-spot],[data-lineup],[data-size],[data-form],[data-ls],[data-lp],[data-lj]");
+  const b = e.target.closest("[data-page],[data-mt],[data-game],[data-player],[data-act],[data-fee],[data-lic],[data-pres],[data-jersey],[data-item],[data-cost],[data-venue],[data-link],[data-renew],[data-as],[data-revive],[data-team],[data-tour],[data-cal],[data-mo],[data-round],[data-st],[data-step],[data-zone],[data-spot],[data-lineup],[data-size],[data-form],[data-ls],[data-lp],[data-lj],[data-did]");
   if (!b) return;
   const d = b.dataset;
   if (d.mt) matchTab = d.mt;
@@ -695,6 +702,7 @@ document.addEventListener("click", (e) => {
     save(`Présence ${nm(id)}`, true); return gameSheet(key);
   }
   if (d.jersey !== undefined) { const [key, j] = d.jersey.split("|"); game(key).jersey = j || null; save("Couleur du maillot", true); return gameSheet(key); }
+  if (d.did) { const [x, id] = d.did.split("|"), i = tourDb().items[+x], l = (i.done_by ||= []); i.done_by = l.includes(id) ? l.filter((y) => y !== id) : [...l, id]; return save(`${tourDb().name}, ${i.label} : ${nm(id)}`, true); }
   if (d.item) return editItem(+d.item);
   if (d.cost) return editCost(+d.cost);
   if (d.venue) return editVenue(d.venue);
