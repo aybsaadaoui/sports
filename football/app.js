@@ -82,7 +82,7 @@ function pageSquad() {
   const list = [...V.players].sort((a, b) => (b.gk - a.gk) || (a.number ?? 99) - (b.number ?? 99));
   return `<div class="h span"><h2>Équipe</h2>${DB ? `<button class="btn gold" data-act="add-player">Ajouter un joueur</button>` : `<span class="muted">${list.length} joueurs</span>`}</div>
     <div class="squad span">${list.map((p) => `<button class="pl${p.id === me ? " me" : ""}" data-player="${esc(p.id)}">${face(p)}<b>${esc(p.name)} <i>${esc(p.gk ? p.gk_number : p.number ?? "")}</i></b>
-      <span>${esc(POS[p.position] || p.position || "Poste à définir")}</span>${p.captain ? `<span class="cap">Capitaine</span>` : ""}</button>`).join("")}</div>`;
+      <span>${esc(POS[p.position] || p.position || "Poste à définir")}</span></button>`).join("")}</div>`;
 }
 const POS = { "Goalkeeper": "Gardien", "Right back": "Arrière droit", "Left back": "Arrière gauche", "Center back": "Défenseur central", "Midfielder": "Milieu", "Forward": "Attaquant" };
 
@@ -532,7 +532,7 @@ function playerSheet(id) {
   if (DB) return editPlayer(DB.players.find((p) => p.id === id));
   const p = player(id), done = V.matches.filter((m) => m.res);
   const line = (l, v) => `<div class="row two" style="padding-inline:0"><span class="t">${l}</span><span>${v}</span></div>`, st = (ok, a, b) => `<span class="st${ok ? " ok" : ""}">${ok ? a : b}</span>`;
-  sheet(`${esc(p.name)} <span class="muted">${esc(p.gk ? p.gk_number : p.number ?? "")}</span>`, `${V.portraits?.files[p.id] ? face(p, "big") : ""}<p>${esc(POS[p.position] || p.position)}${p.captain ? ", capitaine" : ""}${p.gk && p.number ? `, n° ${esc(p.number)} dans le champ` : ""}</p>
+  sheet(`${esc(p.name)} <span class="muted">${esc(p.gk ? p.gk_number : p.number ?? "")}</span>`, `${V.portraits?.files[p.id] ? face(p, "big") : ""}<p>${esc(POS[p.position] || p.position)}${p.gk && p.number ? `, n° ${esc(p.number)} dans le champ` : ""}</p>
     <div>${line("Matchs joués", played(id, done).length)}${line("Buts", total(id, done, "g"))}${line("Passes décisives", total(id, done, "a"))}
     ${line("Cotisation", st(p.paid, "À jour", "En attente"))}${line("Licence", st(p.licence, "Validée", "En attente"))}${line("Équipement", `<span class="st k-${p.kit.status}">${KIT_STATUS.find((s) => s[0] === p.kit.status)[1]}</span>`)}</div>
     ${V.tournaments.filter((t) => !tourOver(t) && t.participants.includes(id)).map((t) => `<div><div class="lab">${esc(t.name)}</div>${t.items.filter((i) => i.per_player).map((i) => line(esc(i.label), st(i.done_by.includes(id), "Fait", "En attente"))).join("") || line("Participant", st(true, "Oui", ""))}</div>`).join("")}`);
