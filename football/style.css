@@ -128,7 +128,7 @@ td.pts{font-weight:700}
 /* bottom sheet + forms */
 .scrim{position:fixed;inset:0;background:rgba(2,5,18,.66);z-index:30;opacity:0;pointer-events:none;transition:opacity .18s}
 .scrim.on{opacity:1;pointer-events:auto}
-.sheet{position:fixed;left:0;right:0;bottom:0;z-index:31;max-width:640px;margin:0 auto;max-height:92vh;overflow-y:auto;background:var(--panel);border-radius:18px 18px 0 0;padding:18px 16px calc(22px + env(safe-area-inset-bottom,0px));display:grid;gap:16px;transform:translateY(103%);visibility:hidden;transition:transform .22s ease,visibility 0s .22s}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:31;max-width:640px;margin:0 auto;max-height:92vh;overflow-y:auto;background:var(--panel);border-radius:18px 18px 0 0;padding:18px 16px calc(22px + env(safe-area-inset-bottom,0px));display:grid;grid-auto-rows:max-content;gap:16px;transform:translateY(103%);visibility:hidden;transition:transform .22s ease,visibility 0s .22s}
 .sheet.on{transform:none;visibility:visible;transition:transform .22s ease}
 .sheet .h button{font-size:26px;line-height:1;width:44px;height:44px;border:0;border-radius:10px;background:var(--panel-2)}
 .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
