@@ -224,7 +224,6 @@ table.kit td:nth-child(3),table.kit th:nth-child(3){text-align:left}
 .flash{box-shadow:0 0 0 2px var(--gold)}
 .att{display:grid;grid-template-columns:92px minmax(0,1fr) 48px;gap:12px;align-items:center;padding:8px 16px;border-top:1px solid var(--line)}
 .att .num{text-align:right;font-weight:600}.att.me{background:var(--panel-2)}.att.me .meter{background:var(--bg)}
-.name small.w{font-size:12px;font-weight:700;color:var(--win)}.name small.mid{color:var(--gold)}.name small.late{color:var(--loss)}
 
 /* jersey to bring: a tile that contrasts with its colour, on any background */
 .kt{flex:none;width:66px;height:66px;border-radius:12px;display:grid;place-items:center;background:#050b24}

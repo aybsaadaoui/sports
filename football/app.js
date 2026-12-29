@@ -59,7 +59,7 @@ async function loadFaces() {
 const JERSEY = { home: "Maillot bleu", away: "Maillot blanc" };
 const tick = `<svg viewBox="0 0 24 24"><path d="m5 13 5 5 9-11"/></svg>`;
 const form = (f) => `<span class="form" aria-label="Derniers résultats">${f.map((r) => `<i class="${r}">${r}</i>`).join("")}</span>`;
-const nameTag = (p, cls, extra = "", after = "") => `<${extra ? "button" : "span"} class="name ${cls}${p.id === me ? " me" : ""}" ${extra}>${esc(p.name)}${after}</${extra ? "button" : "span"}>`;
+const nameTag = (p, cls, extra = "") => `<${extra ? "button" : "span"} class="name ${cls}${p.id === me ? " me" : ""}" ${extra}>${esc(p.name)}</${extra ? "button" : "span"}>`;
 const meter = (n, t) => `<div class="meter"><i style="width:${t ? Math.round((100 * n) / t) : 0}%"></i></div>`;
 const head = (t, right = "") => `<div class="h"><h2>${t}</h2>${right}</div>`;
 const go = (l) => `<div class="acts"><a class="btn ghost" href="${esc(l.waze)}" target="_blank" rel="noopener">Waze</a><a class="btn ghost" href="${esc(l.maps)}" target="_blank" rel="noopener">Google Maps</a></div>`;
@@ -449,7 +449,7 @@ function render() {
 function gameSheet(key) {
   const m = V.matches.find((x) => x.key === key), v = V.venues[m.venue], opp = V.table.find((t) => t.id === m.opp_id), P = m.presence;
   const none = V.players.filter((p) => ![...P.yes, ...m.waiting, ...P.no, ...P.maybe].includes(p.id)).sort(byName);
-  const group = (l, ids, c) => (ids.length ? `<div class="lab">${l} (${ids.length})</div><div class="names">${ids.map((x) => (typeof x === "string" ? player(x) : x)).map((p) => nameTag(p, c, DB ? `data-pres="${esc(key)}|${esc(p.id)}"` : "", m.when[p.id] ? `<small class="w ${m.when[p.id]}">${ANSWERS.find((a) => a[0] === m.when[p.id])[1]}</small>` : "")).join("")}</div>` : "");
+  const group = (l, ids, c) => (ids.length ? `<div class="lab">${l} (${ids.length})</div><div class="names">${ids.map((x) => (typeof x === "string" ? player(x) : x)).map((p) => nameTag(p, c, DB ? `data-pres="${esc(key)}|${esc(p.id)}"` : "")).join("")}</div>` : "");
   const who = (k) => Object.entries(m.stats).filter(([, s]) => s[k]).sort((a, b) => b[1][k] - a[1][k]).map(([id, s]) => `${V.names[id] || id}${s[k] > 1 ? ` ×${s[k]}` : ""}`).join(", ");
   const goals = Object.values(m.stats).reduce((a, s) => a + (s.g || 0), 0);
   sheet(esc(m.opp), `<div><span class="tag ${m.type}">${esc(compLabel(m))}</span></div>
