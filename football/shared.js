@@ -60,6 +60,29 @@ export function migrate(db) {
 
 const minus = (t, min) => { const [h, m] = t.split(":").map(Number), n = (h * 60 + m - min + 1440) % 1440; return `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`; };
 
+// Lineups. Formations are written without the goalkeeper; the first of each list is the most used.
+export const SQUAD = 12;                       // players allowed in one game
+export const FORMATIONS = { 7: ["2-3-1", "3-2-1", "2-2-2", "3-1-2", "2-1-3"], 8: ["3-3-1", "2-4-1", "3-2-2", "2-3-2", "3-1-3"] };
+const ACROSS = { 1: [50], 2: [30, 70], 3: [19, 50, 81], 4: [13, 37.500, 62.500, 87] };
+const ROLES = [{ 1: ["DC"], 2: ["DG", "DD"], 3: ["DG", "DC", "DD"], 4: ["DG", "DC", "DC", "DD"] }, { 1: ["MC"], 2: ["MC", "MC"], 3: ["MG", "MC", "MD"], 4: ["MG", "MC", "MC", "MD"] }, { 1: ["BU"], 2: ["BU", "BU"], 3: ["AG", "BU", "AD"], 4: ["AG", "BU", "BU", "AD"] }];
+export function spotsOf(formation) {           // x, y in % of the pitch, our goal at the bottom; spot 0 is the goalkeeper
+  const lines = formation.split("-").map(Number), out = [{ role: "G", x: 50, y: 90 }];
+  lines.forEach((n, i) => { const kind = i === 0 ? 0 : i === lines.length - 1 ? 2 : 1, y = 71 - (i * 56) / (lines.length - 1); ACROSS[n].forEach((x, j) => out.push({ role: ROLES[kind][n][j], x, y })); });
+  return out;
+}
+// The first 12 who said yes are in the squad, in the order they answered; the others wait.
+export function squadOf(g, ids) {
+  const at = (id) => (g.answers?.[id] ? Date.parse(g.answers[id]) : 0);
+  const yes = Object.entries(g.presence || {}).filter(([id, v]) => v === "yes" && ids.has(id)).map(([id]) => id).sort((a, b) => at(a) - at(b));
+  return { squad: yes.slice(0, SQUAD), waiting: yes.slice(SQUAD) };
+}
+export function lineupOf(g, squad) {           // only players of the squad count: someone who drops out leaves the pitch
+  const l = g.lineup; if (!l) return null;
+  const size = l.size === 8 ? 8 : 7, formation = FORMATIONS[size].includes(l.formation) ? l.formation : FORMATIONS[size][0], used = new Set();
+  const spots = Array.from({ length: size }, (_, i) => { const id = l.spots?.[i]; if (!id || used.has(id) || !squad.includes(id)) return null; used.add(id); return id; });
+  return { size, formation, shown: !!l.shown, spots, bench: squad.filter((id) => !used.has(id)) };
+}
+
 // Kick-off as an absolute time, whatever the clock of the machine (Paris time on the site).
 export function kickoffMs(date, time) {
   const g = Date.parse(`${date}T${time || "20:30"}:00Z`);
@@ -69,7 +92,7 @@ export function kickoffMs(date, time) {
 export const ANSWERS = [["early", "+48h"], ["mid", "24-48h"], ["late", "-24h"]];
 const answered = (at, kick) => { const h = (kick - Date.parse(at)) / 36e5; return h >= 48 ? "early" : h >= 24 ? "mid" : "late"; };
 
-export function buildView(db, league) {
+export function buildView(db, league, { drafts = false } = {}) {      // drafts: lineups not published yet (admin only)
   migrate(db);
   const S = db.settings, season = S.season;
   const fees = (db.fees || {})[season] || {}, lic = (db.licences || {})[season] || {};
@@ -105,7 +128,9 @@ export function buildView(db, league) {
     for (const [pid, v] of Object.entries(g.presence || {})) if (ids.has(pid) && pres[v]) pres[v].push(pid);
     const time = g.time || m.time, kick = kickoffMs(m.date, time);
     const when = Object.fromEntries(Object.entries(g.answers || {}).filter(([pid]) => ids.has(pid) && g.presence?.[pid]).map(([pid, at]) => [pid, answered(at, kick)]));
-    return { key: m.key, type: m.type, comp: m.comp, round: m.round, own: !!m.own, date: m.date, time, rdv: g.rdv || (time ? minus(time, +S.rdv || 0) : null), home,
+    const { squad, waiting } = squadOf(g, ids), line = lineupOf(g, squad);
+    pres.yes = squad;
+    return { squad, waiting, lineup: line && (line.shown || drafts) ? line : null, key: m.key, type: m.type, comp: m.comp, round: m.round, own: !!m.own, date: m.date, time, rdv: g.rdv || (time ? minus(time, +S.rdv || 0) : null), home,
       opp: home ? m.away : m.home, opp_id: home ? m.aid : m.hid, gf, ga, res: played ? (gf > ga ? "V" : gf < ga ? "D" : "N") : null, ff: !!m.ff,
       venue: g.venue || m.vid, pitch: g.venue ? "" : m.pitch, note: g.note || "", fsgt_note: m.note, jersey: g.jersey || null, presence: pres, when, stats: g.stats || {} };
   });

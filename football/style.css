@@ -239,3 +239,26 @@ table.kit td:nth-child(3),table.kit th:nth-child(3){text-align:left}
 .pl b i{font-style:normal;color:var(--gold)}
 .pl b,.pl>span:not(.face){padding-inline:8px}
 .face.big{width:min(260px,72%);margin:0 auto;border-radius:14px}
+
+/* lineup */
+.pitch{position:relative;aspect-ratio:3/4;width:100%;max-width:520px;margin:0 auto;border-radius:12px;overflow:hidden;background:repeating-linear-gradient(0deg,#1f7a4c 0 12.5%,#1b6d43 12.5% 25%)}
+.pitch>svg{position:absolute;inset:0;width:100%;height:100%}
+.spot2{position:absolute;transform:translate(-50%,-50%);width:23%;padding:0;border:0;background:none;display:grid;justify-items:center;gap:2px;color:#fff}
+.tok{width:clamp(50px,72%,84px);aspect-ratio:1;border-radius:50%;overflow:hidden;display:grid;place-items:center;background:#e6edff;box-shadow:0 0 0 2px #fff,0 3px 8px rgba(0,0,0,.35);color:#14198a;font:800 20px/1 var(--display)}
+.tok.dark{background:#0a1238}
+.tok svg{width:78%;height:78%}.tok img{width:100%;height:100%;object-fit:cover;object-position:50% 0}
+.spot2 b{font:700 17px/1 var(--display);text-transform:uppercase;background:#050b24;border-radius:5px;padding:3px 7px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.spot2 b:empty{display:none}
+.spot2.free .tok{background:rgba(5,11,36,.45);color:#fff;box-shadow:inset 0 0 0 2px rgba(255,255,255,.75)}
+.edit .spot2.free b{background:none;padding:0;font-size:19px}
+.spot2.on .tok,.sub.on .tok{box-shadow:0 0 0 4px var(--gold)}
+.subs{display:grid;grid-template-columns:repeat(auto-fill,minmax(84px,1fr));gap:12px 6px}
+.sub{border:0;background:none;padding:4px 0;display:grid;justify-items:center;gap:3px;text-align:center;min-width:0}
+.sub .tok{width:58px}.sub b{font-size:15px;font-weight:600;line-height:1.1}.sub small{font-size:12px;color:var(--muted);line-height:1.15}
+.chip{border:0;border-radius:10px;min-height:44px;padding:8px 14px;background:var(--panel-2);font:700 21px/1 var(--display);letter-spacing:.03em}
+.chip[aria-pressed="true"]{background:var(--gold);color:#1c1300}
+.tok img{transform:scale(1.32);transform-origin:50% 6%}
+.spot2 b i{font-style:normal;color:var(--gold)}
+.chips{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}.chips .chip{padding:8px 2px}
+@media (min-width:900px){.card.two{grid-template-columns:1fr 1.4fr;gap:24px}}
+.spot2 b{max-width:none;overflow:visible}
