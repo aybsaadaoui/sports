@@ -1,4 +1,4 @@
-import { buildView, openView, newCode, codeFrom, migrate, displayName, slug, KIT_STATUS, ANSWERS, kickoffMs, openBytes, FORMATIONS, SQUAD, spotsOf, lineupOf } from "./shared.js";
+import { buildView, unknownVoters, openView, newCode, codeFrom, migrate, displayName, slug, KIT_STATUS, ANSWERS, kickoffMs, openBytes, FORMATIONS, SQUAD, spotsOf, lineupOf } from "./shared.js";
 import { DEPS, project } from "./idf.js";
 import qrcode from "./qr.js";
 
@@ -421,13 +421,14 @@ function orderText(p) {
   return `${displayName(p)} : flocage ${k.print || "?"}, n° ${k.number ?? "?"}, initiales ${k.initials || "?"}, maillots ${k.jersey || "?"}, short ${k.shorts || "?"}, survêtement haut ${k.track_top || "?"} et bas ${k.track_bottom || "?"}${p.kit_gk ? `, maillot gardien ${p.kit_gk.jersey || "?"} n° ${p.kit_gk.number ?? "?"}` : ""}`;
 }
 function pageSettings() {
-  const S = DB.settings, lic = (DB.licences || {})[S.season] || {}, ps = DB.players.filter((p) => p.active !== false).sort((a, b) => displayName(a).localeCompare(displayName(b), "fr")), off = DB.players.filter((p) => p.active === false);
+  const S = DB.settings, lic = (DB.licences || {})[S.season] || {}, ps = DB.players.filter((p) => p.active !== false).sort((a, b) => displayName(a).localeCompare(displayName(b), "fr")), off = DB.players.filter((p) => p.active === false), strangers = unknownVoters(DB, WA);
   const row = (a, b) => `<div class="row two"><span class="t">${a}</span><span class="muted">${esc(b)}</span></div>`;
   return `<section class="card flush">${head("Réglages", `<button class="link" data-act="edit-settings">Modifier</button>`)}${row("Saison", S.season)}${row("Cotisation", euro(S.fee))}${row("Rendez-vous", `${S.rdv} min avant le match`)}${row("Groupe WhatsApp", S.wa_group)}${row("Championnat FSGT", `n° ${S.fsgt_group}`)}
       ${row("Envois WhatsApp", S.wa_live ? "Dans le groupe" : "Test, au robot seulement")}</section>
     <section class="card">${head("Licences", `<span class="muted">${ps.filter((p) => lic[p.id]).length}/${ps.length}</span>`)}<div class="names">${ps.map((p) => `<button class="name ${lic[p.id] ? "ok" : "wait"}" data-lic="${esc(p.id)}">${esc(displayName(p))}</button>`).join("")}</div><p class="small muted">Touche un nom quand sa licence ${esc(S.season)} est validée.</p></section>
     <section class="card flush span">${head("Liens personnels")}<p class="small muted" style="padding:0 16px 12px">Envoie à chacun son lien en message privé. Celui qui a le lien est connecté à sa place.</p>
       ${ps.map((p) => `<div class="row two"><span class="t">${esc(displayName(p))}</span><span class="acts"><button class="btn" data-as="${esc(p.id)}">Voir</button><button class="btn" data-link="${esc(p.id)}">Copier</button><button class="btn" data-renew="${esc(p.id)}">Nouveau</button></span></div>`).join("")}</section>
+    ${strangers.length ? `<section class="card">${head("Votes à associer", `<span class="muted">${strangers.length}</span>`)}<p class="muted">Ces personnes ont voté dans le sondage. Dis qui c'est, une seule fois.</p>${strangers.map((s, n) => `<div class="f"><label for="who-${n}">${esc(s.name || "Sans nom")}${s.id.endsWith("@lid") ? "" : `, numéro finissant par ${esc(s.id.slice(-4))}`}</label><select id="who-${n}" data-who="${esc(s.id)}"><option value="">Choisir un joueur</option>${ps.map((p) => `<option value="${esc(p.id)}">${esc(displayName(p))}</option>`).join("")}</select></div>`).join("")}</section>` : ""}
     ${off.length ? `<section class="card">${head("Anciens joueurs")}<div class="names">${off.map((p) => `<button class="name" data-revive="${esc(p.id)}">${esc(displayName(p))}</button>`).join("")}</div><p class="small muted">Touche un nom pour le réactiver.</p></section>` : ""}
     <section class="card">${head("Mon téléphone")}<p class="muted">Connecte ton téléphone en scannant un code, sans recopier la clé.</p><button class="btn main" data-act="qr">Connecter mon téléphone</button></section>
     <section class="card">${head("Cet appareil")}<button class="btn bad" data-act="logout">Quitter l'administration</button></section>`;
@@ -465,7 +466,7 @@ function gameSheet(key) {
     ${m.lineup ? `<div class="h"><h2>Composition</h2><span class="muted">${m.lineup.formation}${m.lineup.shown ? "" : ", brouillon"}</span></div>${pitch(m)}${bench(m)}` : ""}
     ${DB && P.yes.length ? `<button class="btn gold" data-lineup="${esc(key)}">${m.lineup ? "Modifier la composition" : "Faire la composition"}</button>` : ""}
     ${group("Présents", P.yes, "ok")}${m.waiting.length ? group("Liste d'attente", m.waiting, "wait") + `<p class="small muted">${SQUAD} joueurs maximum par match : les premiers à répondre jouent.</p>` : ""}${group("Peut-être", P.maybe, "")}${group("Absents", P.no, "no")}${m.res && !P.yes.length && !DB ? "" : group(m.res ? "Présence non saisie" : "Sans réponse", none, "wait")}
-    ${DB ? `<p class="small muted">Touche un nom pour changer sa réponse : présent, absent, peut-être.</p><button class="btn" data-act="${m.own ? "edit-friendly" : "edit-game"}" data-key="${esc(key)}">${m.own ? "Modifier le match ou le score" : "Modifier l'heure, le rendez-vous, le lieu ou la note"}</button>` : ""}`);
+    ${DB ? `<p class="small muted">Touche un nom pour changer sa réponse : présent, absent, peut-être.</p><button class="btn" data-act="${m.own ? "edit-friendly" : "edit-game"}" data-key="${esc(key)}">${m.own ? "Modifier le match ou le score" : daysTo(m.date) <= 0 ? "Saisir le score, modifier l'heure ou la note" : "Modifier l'heure, le rendez-vous, le lieu ou la note"}</button>` : ""}`);
 }
 function editStats(key) {
   const m = V.matches.find((x) => x.key === key), g = game(key);
@@ -581,12 +582,13 @@ async function loadAdmin() {
   const [d, l] = await Promise.all([gh(`/contents/${DATA}/db.json`), gh(`/contents/${DATA}/league.json`)]);
   DB = migrate(JSON.parse(b64dec(d.content))); dbSha = d.sha; LEAGUE = JSON.parse(b64dec(l.content));
   try { PORTRAITS = JSON.parse(b64dec((await gh("/contents/football/portraits/index.json")).content)); } catch { PORTRAITS = null; }
+  try { WA = JSON.parse(b64dec((await gh(`/contents/${DATA}/wa.json`)).content)); } catch { WA = {}; }
   V = adminView();
 }
 let writing = null, lastMsg = "", due = 0;
 window.addEventListener("beforeunload", (e) => { if (writing) e.preventDefault(); });     // unsaved changes: ask before leaving
-let PORTRAITS = null;
-const adminView = () => ({ ...buildView(DB, LEAGUE, { drafts: true }), portraits: PORTRAITS });
+let PORTRAITS = null, WA = {};
+const adminView = () => ({ ...buildView(DB, LEAGUE, { drafts: true, wa: WA }), portraits: PORTRAITS });
 function save(msg, keepSheet, wait = 700) {
   V = adminView(); lastMsg = msg; due = Date.now() + wait;
   if (!keepSheet) closeSheet();
@@ -629,8 +631,8 @@ const ACT = {
   "add-player": () => editPlayer(null),
   "edit-game": (b) => {
     const key = b.dataset.key, m = V.matches.find((x) => x.key === key), g = DB.games[key] || {};
-    formSheet(esc(m.opp), [["", [["time", "Coup d'envoi (vide : heure FSGT)", "time", g.time], ["rdv", `Rendez-vous (vide : ${DB.settings.rdv} min avant)`, "time", g.rdv], ["venue", "Terrain", "select", g.venue, { full: 1, options: [["", "Celui du site FSGT"], ...Object.entries(V.venues).map(([k, v]) => [k, v.name])] }], ["note", "Note pour l'équipe", "area", g.note]]]],
-      (d) => { (DB.games ||= {})[key] = { ...g, time: d.time, rdv: d.rdv, venue: d.venue, note: d.note.trim() }; return save(`Match ${m.opp} modifié`); });
+    formSheet(esc(m.opp), [["", [["time", "Coup d'envoi (vide : heure FSGT)", "time", g.time], ["rdv", `Rendez-vous (vide : ${DB.settings.rdv} min avant)`, "time", g.rdv], ["venue", "Terrain", "select", g.venue, { full: 1, options: [["", "Celui du site FSGT"], ...Object.entries(V.venues).map(([k, v]) => [k, v.name])] }], ["note", "Note pour l'équipe", "area", g.note]]], ...(daysTo(m.date) <= 0 && (!m.res || g.score) ? [["Score, avant la FSGT", [["gf", "Nos buts", "number", g.score?.gf], ["ga", "Leurs buts", "number", g.score?.ga]]]] : [])],
+      (d) => { (DB.games ||= {})[key] = { ...g, time: d.time, rdv: d.rdv, venue: d.venue, note: d.note.trim() }; if ("gf" in d) { if ((d.gf === "") !== (d.ga === "")) return toast("Saisis les deux scores, ou aucun"); DB.games[key].score = d.gf === "" ? undefined : { gf: +d.gf, ga: +d.ga }; } return save(`Match ${m.opp} modifié`); });
   },
   "edit-settings": () => {
     const S = DB.settings;
@@ -646,7 +648,7 @@ const ACT = {
   "line-auto": () => lineupAuto(),
   "line-clear": () => { const l = lineDb(); l.spots = []; pick = anchor = null; lineSaved("Composition vidée"); },
   "line-out": () => { const l = lineDb(); l.spots[pick.spot] = null; pick = anchor = null; lineSaved("Composition"); },
-  "line-show": () => { const l = lineDb(); l.shown = !l.shown; lineSaved(l.shown ? "Composition publiée" : "Composition masquée", 0); },
+  "line-show": () => { const l = lineDb(); l.shown = !l.shown; if (l.shown) l.at = Date.now(); lineSaved(l.shown ? "Composition publiée" : "Composition masquée", 0); },
   back: () => { const p = trail.pop(); page = p?.page || "games"; teamId = p?.teamId || null; render(); window.scrollTo(0, p?.y || 0); },
   "as-admin": () => { store.set("code", null); history.replaceState(null, "", location.pathname); location.reload(); },
   "add-item": () => editItem(null),
@@ -694,11 +696,12 @@ document.addEventListener("click", (e) => {
   if (d.fee) { const p = player(d.fee); mark("fees", p.id, !p.paid); return save(`Cotisation ${p.name} : ${p.paid ? "en attente" : "payée"}`); }
   if (d.lic) { const p = player(d.lic); mark("licences", p.id, !p.licence); return save(`Licence ${p.name} : ${p.licence ? "en attente" : "validée"}`); }
   if (d.pres) {
-    const [key, id] = d.pres.split("|"), g = game(key), P = (g.presence ||= {}), nxt = { undefined: "yes", yes: "no", no: "maybe" }[P[id]];
-    if (nxt) P[id] = nxt; else delete P[id];
+    const [key, id] = d.pres.split("|"), g = game(key), P = (g.presence ||= {}), pr = V.matches.find((x) => x.key === key), cur = [...pr.presence.yes, ...pr.waiting].includes(id) ? "yes" : ["no", "maybe"].find((k) => pr.presence[k].includes(id));      // what the screen shows, votes included
+    const nxt = { undefined: "yes", yes: "no", no: "maybe", maybe: "none" }[cur], voted = Object.values(WA).some((b) => Object.keys(b?.votes?.[key] || {}).length);
+    if (nxt !== "none" || voted) P[id] = nxt; else delete P[id];
     // before kick-off, remember when the answer was given (the last change counts)
     const m = V.matches.find((x) => x.key === key), now = Date.now();
-    if (!m.res && now < kickoffMs(m.date, m.time)) { if (nxt) (g.answers ||= {})[id] = new Date(now).toISOString(); else if (g.answers) delete g.answers[id]; }
+    if (!m.res && now < kickoffMs(m.date, m.time)) { if (P[id]) (g.answers ||= {})[id] = new Date(now).toISOString(); else if (g.answers) delete g.answers[id]; }
     save(`Présence ${nm(id)}`, true); return gameSheet(key);
   }
   if (d.jersey !== undefined) { const [key, j] = d.jersey.split("|"); game(key).jersey = j || null; save("Couleur du maillot", true); return gameSheet(key); }
@@ -713,6 +716,10 @@ document.addEventListener("click", (e) => {
     if (!b.dataset.armed) { b.dataset.armed = 1; b.textContent = "Confirmer ?"; return; }
     const p = DB.players.find((x) => x.id === d.renew); p.code = newCode(); return save(`Nouveau lien pour ${displayName(p)}`);
   }
+});
+document.addEventListener("change", (e) => {
+  const id = e.target.dataset?.who, p = id && e.target.value && DB?.players.find((x) => x.id === e.target.value); if (!p) return;
+  p.wa = [...new Set([...(p.wa || []), id])]; save(`Votes WhatsApp de ${displayName(p)}`);
 });
 document.addEventListener("submit", async (e) => {
   e.preventDefault();

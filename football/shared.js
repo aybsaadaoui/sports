@@ -80,7 +80,7 @@ export function lineupOf(g, squad) {           // only players of the squad coun
   const l = g.lineup; if (!l) return null;
   const size = l.size === 8 ? 8 : 7, formation = FORMATIONS[size].includes(l.formation) ? l.formation : FORMATIONS[size][0], used = new Set();
   const spots = Array.from({ length: size }, (_, i) => { const id = l.spots?.[i]; if (!id || used.has(id) || !squad.includes(id)) return null; used.add(id); return id; });
-  return { size, formation, shown: !!l.shown, spots, bench: squad.filter((id) => !used.has(id)) };
+  return { size, formation, shown: !!l.shown, at: l.at || 0, spots, bench: squad.filter((id) => !used.has(id)) };
 }
 
 // Kick-off as an absolute time, whatever the clock of the machine (Paris time on the site).
@@ -92,8 +92,25 @@ export function kickoffMs(date, time) {
 export const ANSWERS = [["early", "+48h"], ["mid", "24-48h"], ["late", "-24h"]];
 const answered = (at, kick) => { const h = (kick - Date.parse(at)) / 36e5; return h >= 48 ? "early" : h >= 24 ? "mid" : "late"; };
 
-export function buildView(db, league, { drafts = false } = {}) {      // drafts: lineups not published yet (admin only)
+// Votes from the WhatsApp poll, kept apart from the admin's file. For each player the latest word counts, his or the admin's.
+export const voterOf = (db, id, vote) => db.players.find((p) => (p.phone && p.phone === id) || (p.wa || []).includes(id) || (vote?.lid && (p.wa || []).includes(vote.lid)))?.id || null;
+const boxes = (db, wa) => (db.settings.wa_live ? [wa?.live] : [wa?.demo, wa?.test]).filter(Boolean);
+export function mergeVotes(db, wa) {
+  for (const box of boxes(db, wa)) for (const [key, votes] of Object.entries(box.votes || {})) for (const [id, v] of Object.entries(votes)) {
+    const pid = voterOf(db, id, v); if (!pid) continue;
+    const g = (db.games[key] ||= {}); if ((g.presence?.[pid] && !g.answers?.[pid]) || Date.parse(g.answers?.[pid] || 0) >= v.at) continue;      // set by hand, or changed since
+    (g.presence ||= {})[pid] = v.v; (g.answers ||= {})[pid] = new Date(v.at).toISOString();
+  }
+}
+export function unknownVoters(db, wa) {
+  const out = {};
+  for (const box of boxes(db, wa)) for (const votes of Object.values(box.votes || {})) for (const [id, v] of Object.entries(votes)) if (!voterOf(db, id, v)) out[id] = v.name || "";
+  return Object.entries(out).map(([id, name]) => ({ id, name }));
+}
+
+export function buildView(db, league, { drafts = false, wa = null } = {}) {      // drafts: lineups not published yet (admin only)
   migrate(db);
+  if (wa) { db = structuredClone(db); mergeVotes(db, wa); }
   const S = db.settings, season = S.season;
   const fees = (db.fees || {})[season] || {}, lic = (db.licences || {})[season] || {};
   const { venues, byId } = mergeVenues(db, league);
@@ -122,8 +139,8 @@ export function buildView(db, league, { drafts = false } = {}) {      // drafts:
   all.sort((a, b) => String(a.date).localeCompare(String(b.date)));
 
   const matches = all.filter((m) => m.hid === "us" || m.aid === "us").map((m) => {
-    const home = m.hid === "us", g = db.games[m.key] || {}, played = m.hg !== null;
-    const gf = played ? (home ? m.hg : m.ag) : null, ga = played ? (home ? m.ag : m.hg) : null;
+    const home = m.hid === "us", g = db.games[m.key] || {}, hand = m.hg === null && g.score, played = m.hg !== null || !!hand;      // hand: score typed in before FSGT publishes it
+    const gf = hand ? g.score.gf : played ? (home ? m.hg : m.ag) : null, ga = hand ? g.score.ga : played ? (home ? m.ag : m.hg) : null;
     const pres = { yes: [], no: [], maybe: [] };
     for (const [pid, v] of Object.entries(g.presence || {})) if (ids.has(pid) && pres[v]) pres[v].push(pid);
     const time = g.time || m.time, kick = kickoffMs(m.date, time);
