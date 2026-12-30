@@ -434,12 +434,14 @@ function pageTeam() {
   const mine = games.filter((m) => m.hg !== null).map((m) => { const h = m.hid === teamId; return { gf: h ? m.hg : m.ag, ga: h ? m.ag : m.hg, home: h }; }).map((x) => ({ ...x, res: x.gf > x.ga ? "V" : x.gf < x.ga ? "D" : "N" }));
   const avg = (k) => (mine.length ? (mine.reduce((a, m) => a + m[k], 0) / mine.length).toFixed(1).replace(".", ",") : "–");
   const line = (a, b) => `<div class="row two"><span class="t">${a}</span><span class="num">${b}</span></div>`;
+  const list = (title, l) => (l.length ? `<section class="card flush">${head(title)}<div class="rows">${l.map((m) => `<div class="tg"><span class="small muted"><i class="dot ${m.type}"></i>${esc(shortDay(m.date))}, ${esc(compLabel(m))}</span>${gameLine(m, false, teamId)}</div>`).join("")}</div></section>` : "");
   const duel = teamId === "us" ? [] : V.matches.filter((m) => m.opp_id === teamId);
   return `<div class="span"><button class="link" data-act="back">‹ Retour</button><h1 class="title">${esc(name)}</h1>${t ? `<div class="facts"><span>${t.rank}<sup>e</sup> avec ${t.pts} points</span>${form(t.form)}</div>` : `<p class="muted">Équipe hors de notre championnat</p>`}</div>
     <div class="stack">${teamId === "us" ? "" : `<section class="card flush">${head("Nos confrontations", duel.some((m) => m.res) ? `<span class="muted">${esc(record(duel))}</span>` : "")}<div class="rows">${duel.map(matchRow).join("") || `<p class="empty">Aucun match contre eux cette saison.</p>`}</div></section>`}
     <section class="card flush">${head(teamId === "us" ? "Nos chiffres" : "Leurs chiffres")}${line("Matchs joués", mine.length)}${line("Bilan", record(mine))}${line("Buts marqués par match", avg("gf"))}${line("Buts encaissés par match", avg("ga"))}${line("À domicile", record(mine.filter((m) => m.home)))}${line("À l'extérieur", record(mine.filter((m) => !m.home)))}</section>
-    ${teamId === "us" ? "" : contactsCard()}</div>
-    ${[[teamId === "us" ? "Nos prochains matchs" : "Leurs prochains matchs", games.filter((m) => m.hg === null && daysTo(m.date) >= 0)], [teamId === "us" ? "Nos résultats" : "Leurs résultats", games.filter((m) => m.hg !== null).reverse()]].filter(([, l]) => l.length).map(([title, l]) => `<section class="card flush">${head(title)}<div class="rows">${l.map((m) => `<div class="tg"><span class="small muted"><i class="dot ${m.type}"></i>${esc(shortDay(m.date))}, ${esc(compLabel(m))}</span>${gameLine(m, false, teamId)}</div>`).join("")}</div></section>`).join("")}`;
+    ${teamId === "us" ? "" : contactsCard()}
+    ${list(teamId === "us" ? "Nos prochains matchs" : "Leurs prochains matchs", games.filter((m) => m.hg === null && daysTo(m.date) >= 0))}</div>
+    ${list(teamId === "us" ? "Nos résultats" : "Leurs résultats", games.filter((m) => m.hg !== null).reverse())}`;
 }
 function feesCard(short) {
   const ok = V.players.filter((p) => p.paid).sort(byName), no = V.players.filter((p) => !p.paid).sort(byName);
