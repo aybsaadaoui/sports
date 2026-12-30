@@ -56,6 +56,15 @@ export function readList(raw) {
   names.forEach((x, i) => { x.lic = lics[i] || ""; }); return [...out, ...names];
 }
 
+// handwriting: the photo is shared with the admin's own Claude app, and the answer is pasted back. "7 ; DUPONT Pablo ; 0123456 ?"
+export const question = (team) => `Voici la photo d'une feuille de match de football, peut-être écrite à la main. Recopie la liste des joueurs, un par ligne, exactement sous cette forme :
+NUMÉRO DE MAILLOT ; NOM Prénom ; LICENCE
+S'il y a deux équipes, recopie seulement ${team}. Mets le capitaine en premier. Laisse vide ce qui n'est pas écrit. Une licence a en général 7 chiffres, parfois 5 à 8. Ajoute un ? juste après un nom ou une licence que tu lis mal, et n'invente rien. Réponds seulement avec la liste, sans commentaire.`;
+export function readAnswer(raw) {
+  const l = String(raw || "").split(/\r?\n/).map((x) => x.replace(/^[\s>*•`|-]+|[\s`|]+$/g, "").split(/\s*[;|]\s*/)).filter((x) => x.length >= 3 && /\p{L}{2}/u.test(x[1]) && !/^pr[ée]nom|nom pr[ée]nom/i.test(x[1])); if (!l.length) return readList(raw).map((r) => ({ ...r, sure: true, nameSure: true }));
+  return l.map(([n, name, lic]) => { const d = lic.replace(/\D/g, ""); return { n: (n.match(/\d{1,2}/) || [""])[0], name: name.replace(/\?/g, "").trim(), lic: d, sure: !!d && !/\?/.test(lic) && d.length >= 5 && d.length <= 8, nameSure: !/\?/.test(name) }; });
+}
+
 /* ---------- who sends it ---------- */
 export function sender(home, us, them, pens) {       // the winner, or the home team after a draw
   if (us == null || them == null) return null;
@@ -116,9 +125,9 @@ export async function mount(el, X) {                  // X: { m, V, DB, esc, sto
         <div class="fd-list">${sorted().map((x) => `<div class="fd-us"><input inputmode="numeric" data-i="n.${esc(x)}" value="${esc(numOf(x))}" aria-label="Numéro de ${esc(full(db(x)))}"><b>${esc(full(db(x)))}</b><span class="${db(x).licence ? "muted" : "fd-miss"}">${esc(db(x).licence || "sans licence")}</span></div>`).join("")}</div>` : ""}</section>
       <section class="card"><div class="h"><h2 class="fd-h">Joueurs adverses</h2><span class="muted">${d.opp.length}</span></div>
         <div class="acts"><label class="btn gold">Prendre une photo<input class="vh" type="file" accept="image/*" capture="environment" data-photo></label><label class="btn">Choisir des images<input class="vh" type="file" accept="image/*" multiple data-photo></label></div>
-        <p class="small muted">Photographie leurs licences, une par une ou plusieurs à la fois, bien droites et nettes. Les noms et les numéros se remplissent tout seuls.</p>
+        <p class="small muted">Photographie leurs licences ou leur liste imprimée, bien droite et nette : tout se remplit tout seul, sans quitter ton téléphone. Pour une liste écrite à la main, prends la photo puis touche « Lire avec Claude ».</p>
         <div id="fd-shots">${shotList()}</div>
-        ${d.opp.length ? `<div class="fd-list"><div class="fd-row fd-top"><span>N°</span><span>Nom et prénom</span><span>Licence</span><span></span></div>${d.opp.map((r, i) => `<div class="fd-row${r.v ? " fd-doubt" : ""}"><input inputmode="numeric" data-i="o.${i}.n" value="${esc(r.n)}" aria-label="Numéro"><input data-i="o.${i}.name" value="${esc(r.name)}" aria-label="Nom et prénom"><input inputmode="numeric" data-i="o.${i}.lic" value="${esc(r.lic)}" aria-label="Licence"><button data-f="del|${i}" aria-label="Enlever">×</button></div>`).join("")}</div>${d.opp.some((r) => r.v) ? `<p class="fd-miss">Licence en jaune : mal lue. Compare avec la photo, corrige si besoin, puis touche le numéro.</p>` : ""}<p class="small muted">Vérifie chaque licence. La première ligne est leur capitaine. <button class="link" data-f="cap">Choisir un autre capitaine</button></p>` : ""}
+        ${d.opp.length ? `<div class="fd-list"><div class="fd-row fd-top"><span>N°</span><span>Nom et prénom</span><span>Licence</span><span></span></div>${d.opp.map((r, i) => `<div class="fd-row${r.v ? " fd-doubt" : ""}${r.vn ? " fd-doubtn" : ""}"><input inputmode="numeric" data-i="o.${i}.n" value="${esc(r.n)}" aria-label="Numéro"><input data-i="o.${i}.name" value="${esc(r.name)}" aria-label="Nom et prénom"><input inputmode="numeric" data-i="o.${i}.lic" value="${esc(r.lic)}" aria-label="Licence"><button data-f="del|${i}" aria-label="Enlever">×</button></div>`).join("")}</div>${d.opp.some((r) => r.v || r.vn) ? `<p class="fd-miss">En jaune : lecture incertaine. Compare avec la photo et corrige si besoin. Touche la case une fois vérifiée.</p>` : ""}<p class="small muted">Vérifie chaque licence. La première ligne est leur capitaine. <button class="link" data-f="cap">Choisir un autre capitaine</button></p>` : ""}
         <button class="link" data-f="add">+ Ajouter un joueur à la main</button>
         <details class="fd-paste"><summary>Coller une liste en texte</summary><div class="f"><label for="fd-scan">Un joueur par ligne</label><textarea id="fd-scan" rows="3" placeholder="NOM Prénom 0123456"></textarea></div><button class="btn" data-f="read">Lire la liste</button></details></section>
       <section class="card"><h2 class="fd-h">Score</h2>${pts("score", d.score, "Buts")}${cup && d.score[0] != null && d.score[0] === d.score[1] ? `<div class="lab">Tirs au but</div>${pts("pens", d.pens, "Tirs au but")}` : ""}</section></div>
@@ -130,27 +139,34 @@ export async function mount(el, X) {                  // X: { m, V, DB, esc, sto
     later();
   }
   /* photos of their licences: read here, shown for checking, never kept */
-  function shotList() { return shots.map((s, i) => `<div class="fd-photo"><button class="fd-shot ${s.big ? "big" : ""}" data-f="shot|${i}" aria-label="Agrandir la photo"><img src="${s.url}" alt=""><span class="${s.bad ? "fd-miss" : ""}">${esc(s.text)}</span></button><button class="fd-drop" data-f="drop|${i}" aria-label="Supprimer la photo">×</button></div>`).join(""); }
+  function shotList() { return shots.map((s, i) => `<div class="fd-photo"><button class="fd-shot ${s.big ? "big" : ""}" data-f="shot|${i}" aria-label="Agrandir la photo"><img src="${s.url}" alt=""><span class="${s.bad ? "fd-miss" : ""}">${esc(s.text)}</span></button><button class="fd-drop" data-f="drop|${i}" aria-label="Supprimer la photo">×</button>${s.busy ? "" : s.sent ? `<div class="fd-ask"><p class="small">Dans Claude : colle la consigne (déjà copiée), envoie, puis copie la réponse et reviens ici.</p><div class="acts"><button class="btn gold" data-f="answer|${i}">Coller la réponse</button><button class="link" data-f="claude|${i}">Recommencer</button></div></div>` : `<div class="fd-ask"><button class="${s.none ? "btn gold" : "link"}" data-f="claude|${i}">${s.none ? "Lire avec Claude" : "Mal lu ? Lire avec Claude"}</button></div>`}</div>`).join(""); }
   const showShots = () => { const b = el.querySelector("#fd-shots"); if (b) b.innerHTML = shotList(); };
   function take(l) {                                    // adds what was read, without doubling a player already there
     const same = (a, b) => a && b && a.normalize("NFD").replace(/[^a-z]/gi, "").toUpperCase() === b.normalize("NFD").replace(/[^a-z]/gi, "").toUpperCase(); let added = 0, full = false;
+    const mine = new Set(DB.players.map((p) => p.licence).filter(Boolean)); if (l.some((r) => !mine.has(r.lic))) l = l.filter((r) => !mine.has(r.lic));      // a sheet with both teams: ours is already there
     for (const r of l) {
       const old = d.opp.find((x) => (r.lic && x.lic === r.lic) || same(x.name, r.name));
-      if (old) { old.name ||= r.name; if (!old.lic || (old.v && r.sure)) { old.lic = r.lic; if (r.sure) delete old.v; else old.v = 1; } else if (r.sure && old.lic === r.lic) delete old.v; }
-      else if (d.opp.length >= SQUAD_MAX) full = true; else { d.opp.push({ n: r.n || "", name: r.name, lic: r.lic, ...(r.sure ? {} : { v: 1 }) }); added++; }
+      if (old) { if (!old.name || (old.vn && r.nameSure)) { old.name = r.name; if (r.nameSure) delete old.vn; } old.n ||= r.n || ""; if (!old.lic || (old.v && r.sure)) { old.lic = r.lic; if (r.sure) delete old.v; else old.v = 1; } else if (r.sure && old.lic === r.lic) delete old.v; }
+      else if (d.opp.length >= SQUAD_MAX) full = true; else { d.opp.push({ n: r.n || "", name: r.name, lic: r.lic, ...(r.sure ? {} : { v: 1 }), ...(r.nameSure ? {} : { vn: 1 }) }); added++; }
     }
     return { added, full };
+  }
+  const tell = (s, l) => { const k = l.filter((r) => !r.sure || !r.nameSure || !r.name).length; s.none = false; s.bad = k > 0; s.text = l.length > 2 ? `${l.length} joueurs lus${k ? `, dont ${k} à vérifier` : ""}` : l.map((r) => `${r.name || "Nom illisible"}, ${r.lic}${r.sure && r.nameSure ? "" : " (à vérifier)"}`).join(" · "); };
+  function answer(raw, s) {                             // what Claude wrote, pasted back
+    if (/Recopie la liste des joueurs/.test(raw)) return toast("C'est la consigne : copie d'abord la réponse de Claude", 4500); const l = readAnswer(raw).filter((r) => r.name || r.lic); if (!l.length) return toast("Aucun joueur reconnu dans ce texte", 4000);
+    const { added, full } = take(l); if (s) { s.sent = false; tell(s, l); } changed(); keep(); const y = window.scrollY; draw(); window.scrollTo(0, y); toast(full ? `${SQUAD_MAX} joueurs maximum` : `${added} joueur${added > 1 ? "s" : ""} ajouté${added > 1 ? "s" : ""} : vérifie les licences`, 4000);
   }
   let queue = Promise.resolve();
   function photos(files, again) {
     for (const f of files) {
-      const s = again || { url: URL.createObjectURL(f) }; s.text = "Lecture en cours…"; s.bad = false; s.retry = null; if (!again) shots.push(s); showShots();
+      const s = again || { url: URL.createObjectURL(f) }; s.text = "Lecture en cours…"; s.bad = false; s.retry = null; s.busy = true; s.file = f; if (!again) shots.push(s); showShots();
       queue = queue.then(async () => {
         if (s.gone) return;
         let l = []; try { l = await (await reader()).readPhoto(f); } catch (e) { s.bad = true; s.retry = f; s.text = `Lecture impossible : ${e?.message || e}. Touche la photo pour réessayer.`; }
+        s.busy = false;
         if (!el.isConnected || s.gone) return;            // deleted while it was being read: nothing is added
-        if (!l.length) { s.bad = true; if (/en cours/.test(s.text)) s.text = "Rien de lisible. Reprends la photo de plus près, bien droite, ou ajoute le joueur à la main."; return showShots(); }
-        const before = JSON.stringify(d.opp), { full } = take(l); s.text = l.map((r) => `${r.name || "Nom illisible"}, ${r.lic}${r.sure ? "" : " (à vérifier)"}`).join(" · "); s.bad = l.some((r) => !r.sure || !r.name);
+        if (!l.length) { s.bad = true; if (/en cours/.test(s.text)) { s.none = true; s.text = "Rien de lisible ici. Photo floue : reprends-la de plus près, bien droite. Écriture à la main : utilise Claude."; } return showShots(); }
+        const before = JSON.stringify(d.opp), { full } = take(l); tell(s, l);
         if (before !== JSON.stringify(d.opp)) { changed(); keep(); const y = window.scrollY; draw(); window.scrollTo(0, y); } else showShots(); if (full) toast(`${SQUAD_MAX} joueurs maximum`);
       });
     }
@@ -193,7 +209,13 @@ export async function mount(el, X) {                  // X: { m, V, DB, esc, sto
     const b = e.target.closest("[data-f]"); if (!b) return; const [k, a, v] = b.dataset.f.split("|"), y = window.scrollY, again = () => { keep(); draw(); window.scrollTo(0, y); };
     if (k === "us") { const l = [...ours()]; if (!l.includes(a) && l.length >= SQUAD_MAX) return toast(`${SQUAD_MAX} joueurs maximum`); d.ours = l.includes(a) ? l.filter((x) => x !== a) : [...l, a]; changed(); return again(); }
     if (k === "reset") { d.ours = null; changed(); return again(); }
-    if (k === "read") { const t = el.querySelector("#fd-scan").value, l = readList(t); if (!l.length) return toast("Aucun joueur reconnu dans ce texte"); const have = new Set(d.opp.map((r) => r.lic).filter(Boolean)), add = l.filter((r) => !r.lic || !have.has(r.lic)); d.opp = [...d.opp, ...add].slice(0, SQUAD_MAX); changed(); again(); return toast(`${add.length} joueur${add.length > 1 ? "s" : ""} ajouté${add.length > 1 ? "s" : ""} : vérifie les licences`, 4000); }
+    if (k === "read") return answer(el.querySelector("#fd-scan").value);
+    if (k === "claude") {
+      const s = shots[+a], ask = question(opp), copied = navigator.clipboard?.writeText(ask).then(() => true, () => false); s.sent = true;
+      if (navigator.canShare?.({ files: [s.file] })) { try { await navigator.share({ files: [s.file] }); } catch (x) { if (x.name === "AbortError") s.sent = false; else toast(`Partage impossible : ${x.message}`, 5000); } } else window.open("https://claude.ai/new", "_blank", "noopener");
+      if (!(await copied)) X.copy(ask, "Consigne copiée"); return showShots();
+    }
+    if (k === "answer") { let raw; try { raw = await navigator.clipboard.readText(); } catch { const p = el.querySelector(".fd-paste"); p.open = true; p.querySelector("textarea").focus(); return toast("Colle la réponse dans ce cadre, puis « Lire la liste »", 5000); } return answer(raw, shots[+a]); }
     if (k === "drop") { const [s] = shots.splice(+a, 1); s.gone = true; URL.revokeObjectURL(s.url); return showShots(); }      // the players already read stay in the list
     if (k === "shot") { if (shots[+a].retry) return photos([shots[+a].retry], shots[+a]); shots[+a].big = !shots[+a].big; return showShots(); }
     if (k === "add") { if (d.opp.length >= SQUAD_MAX) return toast(`${SQUAD_MAX} joueurs maximum`); d.opp.push({ n: "", name: "", lic: "" }); again(); return el.querySelector(`[data-i="o.${d.opp.length - 1}.name"]`)?.focus(); }
@@ -210,10 +232,10 @@ export async function mount(el, X) {                  // X: { m, V, DB, esc, sto
   };
   el.oninput = (e) => {
     const k = e.target.dataset.i; if (!k) return; const v = e.target.value, [a, b, c] = k.split(".");
-    if (a === "o") { d.opp[+b][c] = v.trim(); if (c === "lic") delete d.opp[+b].v; changed(); } else if (a === "n") { d.nums[b] = v.trim(); changed(); } else if (a === "why") (d.checks[b] ||= {}).why = v; else d[a] = v;
+    if (a === "o") { d.opp[+b][c] = v.trim(); if (c === "lic") delete d.opp[+b].v; if (c === "name") delete d.opp[+b].vn; changed(); } else if (a === "n") { d.nums[b] = v.trim(); changed(); } else if (a === "why") (d.checks[b] ||= {}).why = v; else d[a] = v;
     keep(); refreshSend();
   };
-  el.addEventListener("focusin", (e) => { const i = /^o\.(\d+)\.lic$/.exec(e.target.dataset?.i || "")?.[1], r = i && d.opp[+i]; if (r?.v) { delete r.v; e.target.closest(".fd-row").classList.remove("fd-doubt"); keep(); } });      // looked at: no longer in yellow
+  el.addEventListener("focusin", (e) => { const [, i, c] = /^o\.(\d+)\.(lic|name)$/.exec(e.target.dataset?.i || "") || [], r = i && d.opp[+i], v = c === "lic" ? "v" : "vn"; if (r?.[v]) { delete r[v]; e.target.closest(".fd-row").classList.remove(c === "lic" ? "fd-doubt" : "fd-doubtn"); keep(); } });      // looked at: no longer in yellow
   el.onchange = (e) => { if (e.target.dataset.photo !== undefined) { const l = [...e.target.files]; e.target.value = ""; return photos(l); } if (e.target.dataset.cap === undefined) return; d.cap = e.target.value; changed(); keep(); const y = window.scrollY; draw(); window.scrollTo(0, y); };
   draw(); reader().then((r) => r.warm()).catch(() => { /* tried again with the first photo */ });
 }
