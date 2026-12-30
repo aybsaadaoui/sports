@@ -543,7 +543,7 @@ function render() {
 // the official match sheet: its code and the PDF tools are only fetched here, by the admin
 let fdmKey = null;
 async function openSheet() {
-  try { await fetch("fdm.js", { cache: "no-cache" }).catch(() => {}); const F = await import("./fdm.js"), el = $("#fdm"); if (el) await F.mount(el, { m: V.matches.find((x) => x.key === fdmKey), V, DB, esc, store, toast, copy, gh, slug }); }
+  try { await Promise.all(["fdm.js", "scan.js"].map((f) => fetch(f, { cache: "no-cache" }).catch(() => {}))); const F = await import("./fdm.js"), el = $("#fdm"), m = V.matches.find((x) => x.key === fdmKey); if (el) await F.mount(el, { m, V, DB, esc, store, toast, copy, gh, slug, kick: kickoffMs(m.date, m.time) }); }
   catch (e) { toast(`Feuille de match : ${e.message}`, 6000); }
 }
 function gameSheet(key) {

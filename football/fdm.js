@@ -67,13 +67,15 @@ export const MAIL = "foot@fsgt92.org";
 
 /* ---------- the screen ---------- */
 let L = null, template = null, timer = 0, file = null, url = "", run = 0;
-export async function mount(el, X) {                  // X: { m, V, DB, esc, store, toast, copy, gh, slug }
+const reader = () => import("./scan.js");               // reads the licences on a photo, on this phone
+export async function mount(el, X) {                  // X: { m, V, DB, esc, store, toast, copy, gh, slug, kick }
   const { m, V, DB, esc, store, toast } = X, id = `fdm-${m.key}`, cup = m.type === "coupe", opp = m.opp, db = (x) => DB.players.find((p) => p.id === x);
   const num = (p) => (p.kit_gk ? p.kit_gk.number : p.kit?.number) ?? "", full = (p) => `${p.last || ""} ${p.first || ""}`.trim();
   let d; try { d = JSON.parse(store.get(id) || "null"); } catch { /* start again */ }
   d ||= { date: m.date.split("-").reverse().join("/"), day: (String(m.round).match(/\d+\s*(?:er|re|e|ème)?/i) || [m.round || ""])[0].trim(), group: cup ? String(m.no ?? "") : String(V.division || "").split(" - ").at(-1).trim(), ours: null, nums: {}, cap: null, opp: [], score: [null, null], pens: [null, null], checks: {}, fair: {}, obs: "", signs: {} };
   if (!d.opp.length) try { d.opp = JSON.parse(store.get(`fdm-opp-${m.opp_id}`) || "[]"); } catch { /* none */ }
   if (cup && !d.group && m.no) d.group = String(m.no);
+  const shots = [], end = X.kick + 48 * 36e5, late = () => Date.now() > end, until = new Date(end).toLocaleString("fr-FR", { timeZone: "Europe/Paris", weekday: "long", day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
   const active = DB.players.filter((p) => p.active !== false), going = m.squad.slice(0, SQUAD_MAX);
   const ours = () => (d.ours || going).filter(db), captain = () => (ours().includes(d.cap) ? d.cap : ours().find((x) => db(x).captain) || ours()[0]);
   const sorted = () => { const c = captain(); return ours().sort((a, b) => (b === c) - (a === c) || (+numOf(a) || 99) - (+numOf(b) || 99)); }, numOf = (x) => d.nums[x] ?? num(db(x));
@@ -93,12 +95,12 @@ export async function mount(el, X) {                  // X: { m, V, DB, esc, sto
   const side = (k, title, them) => { const c = d.checks[k] || {}; return `<div class="fd-side"><div class="lab">${title}</div><div class="f"><span>${them} ont présenté leurs licences ?</span>${seg(`shown.${k}`, c.shown, yes, "Licences présentées")}</div><div class="f"><span>Licences vérifiées ?</span>${seg(`checked.${k}`, c.checked, yes, "Licences vérifiées")}</div>${c.shown === false || c.checked === false ? input(`why.${k}`, c.why || "", "Pour quelle raison ?") : ""}<div class="f"><span>Note de fair-play, sur 5</span>${seg(`fair.${k}`, d.fair[k], five, "Fair-play")}</div></div>`; };
   function sendCard() {
     const w = who(), l = missing(), tels = (V.contacts?.[m.opp_id] || []).flatMap((c) => c.tels.filter((t) => /^0[67]/.test(t.replace(/\s/g, ""))).slice(0, 1).map((t) => [c.name, t.replace(/\D/g, "").replace(/^0/, "33")]));
-    const hello = `Bonjour, voici la feuille de match ${data().home} - ${data().away} du ${d.date} (${pair(...d.score).join("-")}) avec notre équipe complétée. Il vous reste à remplir votre partie et à l'envoyer à la FSGT dans les 48 heures. Merci, bonne soirée ! SLB Clamart`;
-    return `<h2 class="fd-h">Envoi</h2>${w === null ? `<p>Saisis le score : je te dirai qui doit envoyer la feuille.</p>` : w === "us" ? `<p><b>C'est à nous de l'envoyer</b> à la FSGT, dans les 48 heures.</p>` : `<p><b>C'est à ${esc(opp)} de l'envoyer</b> à la FSGT. Donne-leur notre partie.</p>`}
+    const hello = `Bonjour, voici la feuille de match ${data().home} - ${data().away} du ${d.date} (${pair(...d.score).join("-")}) avec notre équipe complétée. Il vous reste à remplir votre partie et à la déposer sur le site de la FSGT dans les 48 heures. Merci, bonne soirée ! SLB Clamart`;
+    return `<h2 class="fd-h">Envoi</h2>${w === null ? `<p>Saisis le score : je te dirai qui doit envoyer la feuille.</p>` : w === "us" ? (late() ? `<p><b>Les 48 heures sont passées</b> (${esc(until)}). Essaie d'abord le site de la FSGT. S'il ne l'accepte plus, envoie la feuille par e-mail.</p>` : `<p><b>C'est à nous de la déposer</b> sur le site de la FSGT, avant le ${esc(until)}.</p>`) : `<p><b>C'est à ${esc(opp)} de la déposer</b> sur le site de la FSGT. Donne-leur notre partie.</p>`}
       ${l.length ? `<p class="fd-miss">Il manque : ${esc(l.join(", "))}.</p>` : `<p class="st ok">La feuille est complète</p>`}
-      ${w === "them" && tels.length ? `<div class="f"><span>1. Ouvre la conversation WhatsApp</span><div class="acts">${tels.map(([n, t]) => `<a class="btn" href="https://wa.me/${t}?text=${encodeURIComponent(hello)}" target="_blank" rel="noopener">${esc(n)}</a>`).join("")}</div></div><div class="lab">2. Envoie-lui le PDF</div>` : w === "us" ? `<div class="f"><span>1. Copie l'adresse de la FSGT 92</span><button class="btn" data-f="mail">${MAIL}</button></div><div class="lab">2. Partage le PDF avec Mail et colle l'adresse</div>` : ""}
+      ${w === "them" && tels.length ? `<div class="f"><span>1. Ouvre la conversation WhatsApp</span><div class="acts">${tels.map(([n, t]) => `<a class="btn" href="https://wa.me/${t}?text=${encodeURIComponent(hello)}" target="_blank" rel="noopener">${esc(n)}</a>`).join("")}</div></div><div class="lab">2. Envoie-lui le PDF</div>` : w === "us" ? `<div class="lab">1. Enregistre le PDF sur ton téléphone</div><p class="small muted">Sur iPhone : « Enregistrer dans Fichiers ».</p>` : ""}
       <button class="btn ${w ? "gold" : ""}" data-f="share" disabled>Préparation du PDF…</button><a class="link" data-pdf target="_blank" rel="noopener" hidden>Voir le PDF</a>
-      ${w === "us" ? `<div class="f"><span>3. Saisis aussi le score sur le site de la FSGT</span><a class="btn" href="https://www.footfsgtidf.org/connect.php" target="_blank" rel="noopener">Ouvrir l'accès réservé</a></div>` : ""}
+      ${w === "us" ? `<div class="f"><span>2. Saisis le score et dépose la feuille</span><a class="btn" href="https://www.footfsgtidf.org/connect.php" target="_blank" rel="noopener">Ouvrir le site de la FSGT</a></div>${late() ? `<div class="f"><span>Le site ne l'accepte plus ? Copie l'adresse, puis partage le PDF avec Mail</span><button class="btn" data-f="mail">${MAIL}</button></div>` : ""}` : ""}
       <p class="small muted">Une copie du PDF partagé est gardée dans ton espace privé jusqu'à la fin de la saison.</p>`;
   }
   function draw() {
@@ -113,11 +115,12 @@ export async function mount(el, X) {                  // X: { m, V, DB, esc, sto
         ${list.length ? `<div class="f"><label for="fd-cap">Capitaine</label><select id="fd-cap" data-cap>${list.map((x) => `<option value="${esc(x)}" ${x === c ? "selected" : ""}>${esc(full(db(x)))}</option>`).join("")}</select></div>
         <div class="fd-list">${sorted().map((x) => `<div class="fd-us"><input inputmode="numeric" data-i="n.${esc(x)}" value="${esc(numOf(x))}" aria-label="Numéro de ${esc(full(db(x)))}"><b>${esc(full(db(x)))}</b><span class="${db(x).licence ? "muted" : "fd-miss"}">${esc(db(x).licence || "sans licence")}</span></div>`).join("")}</div>` : ""}</section>
       <section class="card"><div class="h"><h2 class="fd-h">Joueurs adverses</h2><span class="muted">${d.opp.length}</span></div>
-        <div class="f"><label for="fd-scan">Leur liste, scannée ou collée</label><textarea id="fd-scan" rows="3" placeholder="NOM Prénom 12345678"></textarea></div>
-        <p class="small muted">Sur iPhone : touche le cadre deux fois, puis « Scanner du texte », et vise leur liste. Tu peux aussi copier le texte d'une photo ou d'un PDF et le coller ici.</p>
-        <button class="btn" data-f="read">Lire la liste</button>
-        ${d.opp.length ? `<div class="fd-list"><div class="fd-row fd-top"><span>N°</span><span>Nom et prénom</span><span>Licence</span><span></span></div>${d.opp.map((r, i) => `<div class="fd-row"><input inputmode="numeric" data-i="o.${i}.n" value="${esc(r.n)}" aria-label="Numéro"><input data-i="o.${i}.name" value="${esc(r.name)}" aria-label="Nom et prénom"><input inputmode="numeric" data-i="o.${i}.lic" value="${esc(r.lic)}" aria-label="Licence"><button data-f="del|${i}" aria-label="Enlever">×</button></div>`).join("")}</div><p class="small muted">Vérifie chaque licence. La première ligne est leur capitaine. <button class="link" data-f="cap">Choisir un autre capitaine</button></p>` : ""}
-        <button class="link" data-f="add">+ Ajouter un joueur</button></section>
+        <div class="acts"><label class="btn gold">Prendre une photo<input class="vh" type="file" accept="image/*" capture="environment" data-photo></label><label class="btn">Choisir des images<input class="vh" type="file" accept="image/*" multiple data-photo></label></div>
+        <p class="small muted">Photographie leurs licences, une par une ou plusieurs à la fois, bien droites et nettes. Les noms et les numéros se remplissent tout seuls.</p>
+        <div id="fd-shots">${shotList()}</div>
+        ${d.opp.length ? `<div class="fd-list"><div class="fd-row fd-top"><span>N°</span><span>Nom et prénom</span><span>Licence</span><span></span></div>${d.opp.map((r, i) => `<div class="fd-row${r.v ? " fd-doubt" : ""}"><input inputmode="numeric" data-i="o.${i}.n" value="${esc(r.n)}" aria-label="Numéro"><input data-i="o.${i}.name" value="${esc(r.name)}" aria-label="Nom et prénom"><input inputmode="numeric" data-i="o.${i}.lic" value="${esc(r.lic)}" aria-label="Licence"><button data-f="del|${i}" aria-label="Enlever">×</button></div>`).join("")}</div>${d.opp.some((r) => r.v) ? `<p class="fd-miss">Licence en jaune : mal lue. Compare avec la photo, corrige si besoin, puis touche le numéro.</p>` : ""}<p class="small muted">Vérifie chaque licence. La première ligne est leur capitaine. <button class="link" data-f="cap">Choisir un autre capitaine</button></p>` : ""}
+        <button class="link" data-f="add">+ Ajouter un joueur à la main</button>
+        <details class="fd-paste"><summary>Coller une liste en texte</summary><div class="f"><label for="fd-scan">Un joueur par ligne</label><textarea id="fd-scan" rows="3" placeholder="NOM Prénom 0123456"></textarea></div><button class="btn" data-f="read">Lire la liste</button></details></section>
       <section class="card"><h2 class="fd-h">Score</h2>${pts("score", d.score, "Buts")}${cup && d.score[0] != null && d.score[0] === d.score[1] ? `<div class="lab">Tirs au but</div>${pts("pens", d.pens, "Tirs au but")}` : ""}</section></div>
     <div class="stack"><section class="card"><h2 class="fd-h">Contrôle et fair-play</h2>${side("us", `Rempli par nous`, "Les adversaires")}${side("them", `Rempli par ${esc(opp)}`, "Nos joueurs")}</section>
       <section class="card"><h2 class="fd-h">Observations</h2><div class="f"><label for="fd-obs">Réclamations, réserves (facultatif)</label><textarea id="fd-obs" data-i="obs" rows="2">${esc(d.obs)}</textarea></div></section>
@@ -125,6 +128,31 @@ export async function mount(el, X) {                  // X: { m, V, DB, esc, sto
       <section class="card" id="fd-send">${sendCard()}</section></div>`;
     for (const cv of el.querySelectorAll("canvas")) { paint(cv); pen(cv); }
     later();
+  }
+  /* photos of their licences: read here, shown for checking, never kept */
+  function shotList() { return shots.map((s, i) => `<button class="fd-shot ${s.big ? "big" : ""}" data-f="shot|${i}" aria-label="Agrandir la photo"><img src="${s.url}" alt=""><span class="${s.bad ? "fd-miss" : ""}">${esc(s.text)}</span></button>`).join(""); }
+  const showShots = () => { const b = el.querySelector("#fd-shots"); if (b) b.innerHTML = shotList(); };
+  function take(l) {                                    // adds what was read, without doubling a player already there
+    const same = (a, b) => a && b && a.normalize("NFD").replace(/[^a-z]/gi, "").toUpperCase() === b.normalize("NFD").replace(/[^a-z]/gi, "").toUpperCase(); let added = 0, full = false;
+    for (const r of l) {
+      const old = d.opp.find((x) => (r.lic && x.lic === r.lic) || same(x.name, r.name));
+      if (old) { old.name ||= r.name; if (!old.lic || (old.v && r.sure)) { old.lic = r.lic; if (r.sure) delete old.v; else old.v = 1; } else if (r.sure && old.lic === r.lic) delete old.v; }
+      else if (d.opp.length >= SQUAD_MAX) full = true; else { d.opp.push({ n: r.n || "", name: r.name, lic: r.lic, ...(r.sure ? {} : { v: 1 }) }); added++; }
+    }
+    return { added, full };
+  }
+  let queue = Promise.resolve();
+  function photos(files, again) {
+    for (const f of files) {
+      const s = again || { url: URL.createObjectURL(f) }; s.text = "Lecture en cours…"; s.bad = false; s.retry = null; if (!again) shots.push(s); showShots();
+      queue = queue.then(async () => {
+        let l = []; try { l = await (await reader()).readPhoto(f); } catch (e) { s.bad = true; s.retry = f; s.text = `Lecture impossible : ${e?.message || e}. Touche la photo pour réessayer.`; }
+        if (!el.isConnected) return;
+        if (!l.length) { s.bad = true; if (/en cours/.test(s.text)) s.text = "Rien de lisible. Reprends la photo de plus près, bien droite, ou ajoute le joueur à la main."; return showShots(); }
+        const before = JSON.stringify(d.opp), { full } = take(l); s.text = l.map((r) => `${r.name || "Nom illisible"}, ${r.lic}${r.sure ? "" : " (à vérifier)"}`).join(" · "); s.bad = l.some((r) => !r.sure || !r.name);
+        if (before !== JSON.stringify(d.opp)) { changed(); keep(); const y = window.scrollY; draw(); window.scrollTo(0, y); } else showShots(); if (full) toast(`${SQUAD_MAX} joueurs maximum`);
+      });
+    }
   }
   const refreshSend = () => { const s = el.querySelector("#fd-send"); if (s) s.innerHTML = sendCard(); ready(); };
   /* signatures: strokes, not pictures, so they stay sharp in the PDF */
@@ -141,7 +169,7 @@ export async function mount(el, X) {                  // X: { m, V, DB, esc, sto
   /* the PDF is made ahead of time: iPhones only open the share window straight after a tap */
   function ready() {
     const b = el.querySelector('[data-f="share"]'), a = el.querySelector("[data-pdf]"); if (!b) return; const share = file && navigator.canShare?.({ files: [file] });
-    b.disabled = !file; b.textContent = file ? (share ? "Envoyer le PDF" : "Télécharger le PDF") : "Préparation du PDF…"; if (a) { a.hidden = !file; if (file) a.href = url; }
+    b.disabled = !file; b.textContent = file ? (share ? (who() === "us" ? "Enregistrer ou partager le PDF" : "Envoyer le PDF") : "Télécharger le PDF") : "Préparation du PDF…"; if (a) { a.hidden = !file; if (file) a.href = url; }
   }
   function later() {
     clearTimeout(timer); file = null; ready(); const mine = ++run;
@@ -165,6 +193,7 @@ export async function mount(el, X) {                  // X: { m, V, DB, esc, sto
     if (k === "us") { const l = [...ours()]; if (!l.includes(a) && l.length >= SQUAD_MAX) return toast(`${SQUAD_MAX} joueurs maximum`); d.ours = l.includes(a) ? l.filter((x) => x !== a) : [...l, a]; changed(); return again(); }
     if (k === "reset") { d.ours = null; changed(); return again(); }
     if (k === "read") { const t = el.querySelector("#fd-scan").value, l = readList(t); if (!l.length) return toast("Aucun joueur reconnu dans ce texte"); const have = new Set(d.opp.map((r) => r.lic).filter(Boolean)), add = l.filter((r) => !r.lic || !have.has(r.lic)); d.opp = [...d.opp, ...add].slice(0, SQUAD_MAX); changed(); again(); return toast(`${add.length} joueur${add.length > 1 ? "s" : ""} ajouté${add.length > 1 ? "s" : ""} : vérifie les licences`, 4000); }
+    if (k === "shot") { if (shots[+a].retry) return photos([shots[+a].retry], shots[+a]); shots[+a].big = !shots[+a].big; return showShots(); }
     if (k === "add") { if (d.opp.length >= SQUAD_MAX) return toast(`${SQUAD_MAX} joueurs maximum`); d.opp.push({ n: "", name: "", lic: "" }); again(); return el.querySelector(`[data-i="o.${d.opp.length - 1}.name"]`)?.focus(); }
     if (k === "del") { d.opp.splice(+a, 1); if (!d.opp.length) store.set(`fdm-opp-${m.opp_id}`, null); changed(); return again(); }
     if (k === "cap") { d.opp.push(d.opp.shift()); changed(); return again(); }
@@ -179,9 +208,10 @@ export async function mount(el, X) {                  // X: { m, V, DB, esc, sto
   };
   el.oninput = (e) => {
     const k = e.target.dataset.i; if (!k) return; const v = e.target.value, [a, b, c] = k.split(".");
-    if (a === "o") { d.opp[+b][c] = v.trim(); changed(); } else if (a === "n") { d.nums[b] = v.trim(); changed(); } else if (a === "why") (d.checks[b] ||= {}).why = v; else d[a] = v;
+    if (a === "o") { d.opp[+b][c] = v.trim(); if (c === "lic") delete d.opp[+b].v; changed(); } else if (a === "n") { d.nums[b] = v.trim(); changed(); } else if (a === "why") (d.checks[b] ||= {}).why = v; else d[a] = v;
     keep(); refreshSend();
   };
-  el.onchange = (e) => { if (e.target.dataset.cap === undefined) return; d.cap = e.target.value; changed(); keep(); const y = window.scrollY; draw(); window.scrollTo(0, y); };
-  draw();
+  el.addEventListener("focusin", (e) => { const i = /^o\.(\d+)\.lic$/.exec(e.target.dataset?.i || "")?.[1], r = i && d.opp[+i]; if (r?.v) { delete r.v; e.target.closest(".fd-row").classList.remove("fd-doubt"); keep(); } });      // looked at: no longer in yellow
+  el.onchange = (e) => { if (e.target.dataset.photo !== undefined) { const l = [...e.target.files]; e.target.value = ""; return photos(l); } if (e.target.dataset.cap === undefined) return; d.cap = e.target.value; changed(); keep(); const y = window.scrollY; draw(); window.scrollTo(0, y); };
+  draw(); reader().then((r) => r.warm()).catch(() => { /* tried again with the first photo */ });
 }
