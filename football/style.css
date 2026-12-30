@@ -18,6 +18,8 @@ a{color:var(--sky)}
 h1,h2,h3,p{margin:0}
 
 .top{position:sticky;top:0;z-index:10;background:var(--bg);padding-top:env(safe-area-inset-top,0px);border-bottom:1px solid var(--line)}
+/* opened from the iPhone Home Screen: iOS blurs the strip under the clock, keep the logo below it */
+.ios-app .top{padding-top:calc(env(safe-area-inset-top,0px) + 16px)}
 .top .in{max-width:1080px;margin:0 auto;display:flex;align-items:center;gap:12px;padding:10px 16px}
 .top img{display:block;object-fit:contain}
 .brand{flex:1;min-width:0;line-height:1.05}

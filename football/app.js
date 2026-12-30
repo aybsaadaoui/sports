@@ -794,5 +794,6 @@ async function start() {
 // Android: installs like an app and shares the browser's storage. Not on iPhone: there the icon must keep the
 // personal code of the current address, and a manifest would replace it with the bare address.
 if (/android|linux/i.test(navigator.userAgent))   /* linux: Android showing the "computer version" */ document.head.append(Object.assign(document.createElement("link"), { rel: "manifest", href: "app.webmanifest" }));
+if (navigator.standalone === true) document.documentElement.classList.add("ios-app");
 window.addEventListener("hashchange", () => location.reload());
 start();
