@@ -85,7 +85,7 @@ const PAGES = [
   ["tour", "Tournois", `<path d="M7 4h10v5a5 5 0 0 1-10 0zM7 6H4c0 3 1 5 3.500 5M17 6h3c0 3-1 5-3.500 5M12 14v4M8 21h8M10 18h4v3h-4z"/>`],
   ["more", "Plus", `<path d="M4 7h16M4 12h16M4 17h16"/>`],
 ];
-const SUB = { fees: "more", venues: "more", kit: "more", settings: "more", team: "games", lineup: "games" };
+const SUB = { fees: "more", venues: "more", kit: "more", settings: "more", team: "games", lineup: "games", fdm: "games" };
 
 const record = (l) => `${l.filter((m) => m.res === "V").length} V, ${l.filter((m) => m.res === "N").length} N, ${l.filter((m) => m.res === "D").length} D`;
 const when = (t) => (t ? new Date(t).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "");
@@ -532,8 +532,14 @@ function render() {
   $("#nav").hidden = false;
   $("#nav").innerHTML = PAGES.map(([k, l, i]) => `<button data-page="${k}" ${k === (SUB[page] || page) ? `aria-current="page"` : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${i}</svg>${l}</button>`).join("");
   main.className = "cols";
-  main.innerHTML = ({ home: pageHome, games: pageGames, squad: pageSquad, tour: pageTour, team: pageTeam, more: pageMore, fees: () => feesCard(false), venues: pageVenues, kit: pageKit, lineup: DB ? pageLineup : pageGames, settings: DB ? pageSettings : pageMore }[page])();
-  loadFaces();
+  main.innerHTML = ({ home: pageHome, games: pageGames, squad: pageSquad, tour: pageTour, team: pageTeam, more: pageMore, fees: () => feesCard(false), venues: pageVenues, kit: pageKit, lineup: DB ? pageLineup : pageGames, fdm: DB ? () => `<div id="fdm" class="span cols2"></div>` : pageGames, settings: DB ? pageSettings : pageMore }[page])();
+  loadFaces(); if (page === "fdm" && DB) openSheet();
+}
+// the official match sheet: its code and the PDF tools are only fetched here, by the admin
+let fdmKey = null;
+async function openSheet() {
+  try { await fetch("fdm.js", { cache: "no-cache" }).catch(() => {}); const F = await import("./fdm.js"), el = $("#fdm"); if (el) await F.mount(el, { m: V.matches.find((x) => x.key === fdmKey), V, DB, esc, store, toast, copy, gh, slug }); }
+  catch (e) { toast(`Feuille de match : ${e.message}`, 6000); }
 }
 function gameSheet(key) {
   const m = V.matches.find((x) => x.key === key), v = V.venues[m.venue], opp = V.table.find((t) => t.id === m.opp_id), P = m.presence;
@@ -555,6 +561,7 @@ function gameSheet(key) {
       : m.jersey ? `<div class="kitline"><span class="kt ${m.jersey}">${jersey("", m.jersey)}</span>${esc(JERSEY[m.jersey])}, short bleu</div>` : ""}
     ${m.lineup ? `<div class="h"><h2>Composition</h2><span class="muted">${m.lineup.formation}${m.lineup.shown || m.res ? "" : ", brouillon"}</span></div>${pitch(m)}${bench(m)}` : ""}
     ${DB && P.yes.length ? `<button class="btn gold" data-lineup="${esc(key)}">${m.lineup ? "Modifier la composition" : "Faire la composition"}</button>` : ""}
+    ${DB && m.type !== "amical" && !m.ff && daysTo(m.date) >= -10 ? `<button class="btn gold" data-act="fdm" data-key="${esc(key)}">Feuille de match FSGT</button>` : ""}
     ${DB && !m.res ? `<button class="btn" data-act="poster" data-key="${esc(key)}">Voir et choisir l'affiche</button>` : DB && m.res === "V" ? `<button class="btn" data-act="cheer" data-key="${esc(key)}">Voir et choisir l'affiche de la victoire</button>` : ""}
     ${group("Présents", P.yes, "ok")}${m.waiting.length ? group("Liste d'attente", m.waiting, "wait") + `<p class="small muted">${SQUAD} joueurs maximum par match : les premiers à répondre jouent.</p>` : ""}${group("Peut-être", P.maybe, "")}${group("Absents", P.no, "no")}${m.res && !P.yes.length && !DB ? "" : group(m.res ? "Présence non saisie" : "Sans réponse", none, "wait")}
     ${DB ? `<p class="small muted">Touche un nom pour changer sa réponse : présent, absent, sans réponse.</p><button class="btn" data-act="${m.own ? "edit-friendly" : "edit-game"}" data-key="${esc(key)}">${m.own ? "Modifier le match ou le score" : daysTo(m.date) <= 0 ? "Saisir le score, modifier l'heure ou la note" : "Modifier l'heure, le rendez-vous, le lieu ou la note"}</button>` : ""}`);
@@ -737,6 +744,7 @@ const ACT = {
   "add-friendly": () => editFriendly(null),
   "edit-friendly": (b) => editFriendly(b.dataset.key),
   poster: (b) => posterSheet(b.dataset.key),
+  fdm: (b) => { trail.push({ page, teamId, y: window.scrollY }); page = "fdm"; fdmKey = b.dataset.key; closeSheet(); render(); window.scrollTo(0, 0); },
   cheer: (b) => cheerSheet(b.dataset.key),
   "cheer-auto": (b) => chooseCheer(b.dataset.key, null),
   "poster-auto": (b) => choosePoster(b.dataset.key, null),

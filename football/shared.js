@@ -168,7 +168,7 @@ export function buildView(db, league, { drafts = false, wa = null } = {}) {     
     const when = Object.fromEntries(Object.entries(g.answers || {}).filter(([pid]) => ids.has(pid) && g.presence?.[pid]).map(([pid, at]) => [pid, answered(at, kick)]));
     const { squad, waiting } = squadOf(g, ids), line = lineupOf(g, squad);
     pres.yes = squad;
-    return { squad, waiting, lineup: line && (line.shown || drafts || played || Date.now() > kick) ? line : null, key: m.key, type: m.type, comp: m.comp, round: m.round, own: !!m.own, date: m.date, time, rdv: g.rdv || (time ? minus(time, +S.rdv || 0) : null), home,
+    return { no: league.cup_no?.[`${m.hid === "us" ? league.us : m.hid}-${m.aid === "us" ? league.us : m.aid}`] ?? null, squad, waiting, lineup: line && (line.shown || drafts || played || Date.now() > kick) ? line : null, key: m.key, type: m.type, comp: m.comp, round: m.round, own: !!m.own, date: m.date, time, rdv: g.rdv || (time ? minus(time, +S.rdv || 0) : null), home,
       opp: home ? m.away : m.home, opp_id: home ? m.aid : m.hid, gf, ga, res: played ? (gf > ga ? "V" : gf < ga ? "D" : "N") : null, ff: !!m.ff,
       venue: g.venue || m.vid, pitch: g.venue ? "" : m.pitch, note: g.note || "", fsgt_note: m.note, jersey: g.jersey || null, poster: g.poster || null, cheer: g.cheer || null, opp_colours: league.colours?.[home ? m.aid : m.hid]?.text || "", presence: pres, when, stats: g.stats || {}, motm: (played && motm[m.key]) || null };
   });
