@@ -94,7 +94,12 @@ function pageSquad() {
   const list = [...V.players].sort((a, b) => (b.gk - a.gk) || (a.number ?? 99) - (b.number ?? 99));
   return `<div class="h span"><h2>Équipe</h2>${DB ? `<button class="btn gold" data-act="add-player">Ajouter un joueur</button>` : `<span class="muted">${list.length} joueurs</span>`}</div>
     <div class="squad span">${list.map((p) => `<button class="pl${p.id === me ? " me" : ""}" data-player="${esc(p.id)}">${face(p)}<b>${esc(p.name)} <i>${esc(p.gk ? p.gk_number : p.number ?? "")}</i></b>
-      <span>${esc(POS[p.position] || p.position || "Poste à définir")}</span></button>`).join("")}</div>`;
+      <span>${esc(POS[p.position] || p.position || "Poste à définir")}</span></button>`).join("")}</div>${DB ? licenceTable() : ""}`;
+}
+// admin only: licence numbers are not in the data the players receive
+function licenceTable() {
+  const l = DB.players.filter((p) => p.active !== false).sort((a, b) => String(a.last || "").localeCompare(String(b.last || ""), "fr") || String(a.first || "").localeCompare(String(b.first || ""), "fr"));
+  return `<section class="card flush span">${head("Licences", `<span class="small muted">Visible par toi seul</span>`)}<table class="lics"><thead><tr><th>Nom</th><th>Prénom</th><th>N° de licence</th></tr></thead><tbody>${l.map((p) => `<tr data-player="${esc(p.id)}" tabindex="0"><td>${esc(p.last || "–")}</td><td>${esc(p.first || "–")}</td><td>${p.licence ? esc(p.licence) : `<span class="gold">Manquant</span>`}</td></tr>`).join("")}</tbody></table></section>`;
 }
 const POS = { "Goalkeeper": "Gardien", "Right back": "Arrière droit", "Left back": "Arrière gauche", "Center back": "Défenseur central", "Midfielder": "Milieu", "Forward": "Attaquant" };
 
