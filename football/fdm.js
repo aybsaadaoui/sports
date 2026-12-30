@@ -130,7 +130,7 @@ export async function mount(el, X) {                  // X: { m, V, DB, esc, sto
     later();
   }
   /* photos of their licences: read here, shown for checking, never kept */
-  function shotList() { return shots.map((s, i) => `<button class="fd-shot ${s.big ? "big" : ""}" data-f="shot|${i}" aria-label="Agrandir la photo"><img src="${s.url}" alt=""><span class="${s.bad ? "fd-miss" : ""}">${esc(s.text)}</span></button>`).join(""); }
+  function shotList() { return shots.map((s, i) => `<div class="fd-photo"><button class="fd-shot ${s.big ? "big" : ""}" data-f="shot|${i}" aria-label="Agrandir la photo"><img src="${s.url}" alt=""><span class="${s.bad ? "fd-miss" : ""}">${esc(s.text)}</span></button><button class="fd-drop" data-f="drop|${i}" aria-label="Supprimer la photo">×</button></div>`).join(""); }
   const showShots = () => { const b = el.querySelector("#fd-shots"); if (b) b.innerHTML = shotList(); };
   function take(l) {                                    // adds what was read, without doubling a player already there
     const same = (a, b) => a && b && a.normalize("NFD").replace(/[^a-z]/gi, "").toUpperCase() === b.normalize("NFD").replace(/[^a-z]/gi, "").toUpperCase(); let added = 0, full = false;
@@ -146,8 +146,9 @@ export async function mount(el, X) {                  // X: { m, V, DB, esc, sto
     for (const f of files) {
       const s = again || { url: URL.createObjectURL(f) }; s.text = "Lecture en cours…"; s.bad = false; s.retry = null; if (!again) shots.push(s); showShots();
       queue = queue.then(async () => {
+        if (s.gone) return;
         let l = []; try { l = await (await reader()).readPhoto(f); } catch (e) { s.bad = true; s.retry = f; s.text = `Lecture impossible : ${e?.message || e}. Touche la photo pour réessayer.`; }
-        if (!el.isConnected) return;
+        if (!el.isConnected || s.gone) return;            // deleted while it was being read: nothing is added
         if (!l.length) { s.bad = true; if (/en cours/.test(s.text)) s.text = "Rien de lisible. Reprends la photo de plus près, bien droite, ou ajoute le joueur à la main."; return showShots(); }
         const before = JSON.stringify(d.opp), { full } = take(l); s.text = l.map((r) => `${r.name || "Nom illisible"}, ${r.lic}${r.sure ? "" : " (à vérifier)"}`).join(" · "); s.bad = l.some((r) => !r.sure || !r.name);
         if (before !== JSON.stringify(d.opp)) { changed(); keep(); const y = window.scrollY; draw(); window.scrollTo(0, y); } else showShots(); if (full) toast(`${SQUAD_MAX} joueurs maximum`);
@@ -193,6 +194,7 @@ export async function mount(el, X) {                  // X: { m, V, DB, esc, sto
     if (k === "us") { const l = [...ours()]; if (!l.includes(a) && l.length >= SQUAD_MAX) return toast(`${SQUAD_MAX} joueurs maximum`); d.ours = l.includes(a) ? l.filter((x) => x !== a) : [...l, a]; changed(); return again(); }
     if (k === "reset") { d.ours = null; changed(); return again(); }
     if (k === "read") { const t = el.querySelector("#fd-scan").value, l = readList(t); if (!l.length) return toast("Aucun joueur reconnu dans ce texte"); const have = new Set(d.opp.map((r) => r.lic).filter(Boolean)), add = l.filter((r) => !r.lic || !have.has(r.lic)); d.opp = [...d.opp, ...add].slice(0, SQUAD_MAX); changed(); again(); return toast(`${add.length} joueur${add.length > 1 ? "s" : ""} ajouté${add.length > 1 ? "s" : ""} : vérifie les licences`, 4000); }
+    if (k === "drop") { const [s] = shots.splice(+a, 1); s.gone = true; URL.revokeObjectURL(s.url); return showShots(); }      // the players already read stay in the list
     if (k === "shot") { if (shots[+a].retry) return photos([shots[+a].retry], shots[+a]); shots[+a].big = !shots[+a].big; return showShots(); }
     if (k === "add") { if (d.opp.length >= SQUAD_MAX) return toast(`${SQUAD_MAX} joueurs maximum`); d.opp.push({ n: "", name: "", lic: "" }); again(); return el.querySelector(`[data-i="o.${d.opp.length - 1}.name"]`)?.focus(); }
     if (k === "del") { d.opp.splice(+a, 1); if (!d.opp.length) store.set(`fdm-opp-${m.opp_id}`, null); changed(); return again(); }
