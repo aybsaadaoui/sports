@@ -277,20 +277,27 @@ async function drawing(name) {
   }
   return drawn[name];
 }
+let posterRun = 0, posterNow = null, posterFiles = null;      // posterFiles: names of the pictures in the private repo
 async function posterSheet(key) {
-  const P = await import("./posters.js"), m = V.matches.find((x) => x.key === key), now = P.posterChoice(V, m), here = new URL(".", location.href).href.split("#")[0];
+  const run = ++posterRun; posterFiles ||= await gh("/contents/football/posters").then((l) => l.map((x) => x.name.replace(/\.webp$/, ""))).catch(() => null); if (run !== posterRun) return;
+  const poses = (id) => { const l = (posterFiles || []).filter((n) => n.startsWith(id + "-action") && /^\d*$/.test(n.slice(id.length + 7))).map((n) => n.slice(id.length + 1)).sort(); return l.length ? l : ["action"]; };
+  const P = await import("./posters.js"), m = V.matches.find((x) => x.key === key), now = P.posterChoice(V, m, { poses }), here = new URL(".", location.href).href.split("#")[0];
   const sent = Object.entries(WA).find(([box, s]) => s?.games?.[key]?.invite && box === (DB.settings.wa_live ? "live" : "test")), auto = !m.poster;
+  posterNow = { star: now.star.id, pose: now.pose, mate: now.mate.id, pose2: now.pose2 };
+  const names = [...V.players].sort(byName), who = (n, field, p, pf, pose) => `<div class="f"><label for="p${field}">Joueur ${n}</label><select id="p${field}" data-star="${esc(key)}" data-field="${field}">${names.map((x) => `<option value="${esc(x.id)}" ${x.id === p.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
+      ${now.layout === 1 ? "" : `<div class="seg" role="group" aria-label="Action de ${esc(p.name)}">${poses(p.id).map((x, i) => `<button data-pose="${esc(key)}|${pf}|${x}" aria-pressed="${x === pose}" aria-label="Action ${i + 1}">${i + 1}</button>`).join("")}</div>`}</div>`;
   sheet("Affiche du match", `<div class="poster"><p class="muted">Préparation de l'affiche…</p></div>
     <div class="f"><span>Modèle</span><div class="seg">${P.LAYOUTS.map((l, i) => `<button data-pl="${esc(key)}|${i}" aria-pressed="${now.layout === i}">${l}</button>`).join("")}</div></div>
-    <div class="f"><label for="pstar">Joueur mis en avant</label><select id="pstar" data-star="${esc(key)}">${[...V.players].sort(byName).map((p) => `<option value="${esc(p.id)}" ${p.id === now.star.id ? "selected" : ""}>${esc(p.name)}</option>`).join("")}</select></div>
-    ${auto ? `<p class="small muted">Choix automatique : chaque match change de modèle et de joueur.</p>` : `<button class="link" data-act="poster-auto" data-key="${esc(key)}">Revenir au choix automatique</button>`}
+    <div class="fields">${who(1, "star", now.star, "pose", now.pose)}${who(2, "mate", now.mate, "pose2", now.pose2)}</div>
+    ${now.layout === 1 ? `<p class="small muted">Le troisième visage est choisi automatiquement.</p>` : `<p class="small muted">1, 2, 3 : les actions de chaque joueur. Les deux joueurs se placent d'eux-mêmes face à face.</p>`}
+    ${auto ? `<p class="small muted">Choix automatique : chaque match change de modèle, de joueurs et d'actions.</p>` : `<button class="link" data-act="poster-auto" data-key="${esc(key)}">Revenir au choix automatique</button>`}
     <p class="small muted">${sent ? "Cette affiche est déjà partie : un changement ne la renverra pas." : `Envoi prévu 5 jours avant le match, à 18h${DB.settings.wa_live ? "" : " (test, au robot seulement)"}.`}</p>`);
   try {
-    const used = new Set(), a = { img: (id, pose) => { used.add(`${id}-${pose}`); return `@@${id}-${pose}@@`; }, logo: here + "logo-512.png", font: (f) => `${here}fonts/${f}` };
+    const used = new Set(), a = { poses, img: (id, pose) => { used.add(`${id}-${pose}`); return `@@${id}-${pose}@@`; }, logo: here + "logo-512.png", font: (f) => `${here}fonts/${f}` };
     let html = P.matchPoster(V, m, a); for (const n of used) html = html.replaceAll(`@@${n}@@`, await drawing(n));
-    const box = document.querySelector("#sheet .poster"); if (!box) return;                   // closed meanwhile
+    const box = document.querySelector("#sheet .poster"); if (!box || run !== posterRun) return;                   // closed or changed meanwhile
     const f = document.createElement("iframe"); f.title = "Aperçu de l'affiche"; f.srcdoc = html; f.style.transform = `scale(${box.clientWidth / 1080})`; box.replaceChildren(f);
-  } catch (e) { const box = document.querySelector("#sheet .poster"); if (box) box.innerHTML = `<p class="muted">Aperçu impossible : ${esc(e.message)}</p>`; }
+  } catch (e) { const box = document.querySelector("#sheet .poster"); if (box && run === posterRun) box.innerHTML = `<p class="muted">Aperçu impossible : ${esc(e.message)}</p>`; }
 }
 function choosePoster(key, change) {
   const g = game(key), top = $("#sheet").scrollTop; g.poster = change ? { ...(g.poster || {}), ...change } : undefined;
@@ -707,7 +714,7 @@ const game = (key) => ((DB.games ||= {})[key] ||= {});
 
 document.addEventListener("click", (e) => {
   if (e.target.id === "scrim") return closeSheet();
-  const b = e.target.closest("[data-page],[data-mt],[data-game],[data-player],[data-act],[data-fee],[data-lic],[data-pres],[data-jersey],[data-item],[data-cost],[data-venue],[data-link],[data-renew],[data-as],[data-revive],[data-team],[data-tour],[data-cal],[data-mo],[data-round],[data-st],[data-step],[data-zone],[data-spot],[data-lineup],[data-size],[data-form],[data-ls],[data-lp],[data-lj],[data-did],[data-pl]");
+  const b = e.target.closest("[data-page],[data-mt],[data-game],[data-player],[data-act],[data-fee],[data-lic],[data-pres],[data-jersey],[data-item],[data-cost],[data-venue],[data-link],[data-renew],[data-as],[data-revive],[data-team],[data-tour],[data-cal],[data-mo],[data-round],[data-st],[data-step],[data-zone],[data-spot],[data-lineup],[data-size],[data-form],[data-ls],[data-lp],[data-lj],[data-did],[data-pl],[data-pose]");
   if (!b) return;
   const d = b.dataset;
   if (d.mt) matchTab = d.mt;
@@ -740,6 +747,7 @@ document.addEventListener("click", (e) => {
     save(`Présence ${nm(id)}`, true); return gameSheet(key);
   }
   if (d.jersey !== undefined) { const [key, j] = d.jersey.split("|"); game(key).jersey = j || null; save("Couleur du maillot", true); return gameSheet(key); }
+  if (d.pose) { const [key, field, pose] = d.pose.split("|"); return choosePoster(key, { ...posterNow, [field]: pose }); }
   if (d.pl) { const [key, l] = d.pl.split("|"); return choosePoster(key, { layout: +l }); }
   if (d.did) { const [x, id] = d.did.split("|"), i = tourDb().items[+x], l = (i.done_by ||= []); i.done_by = l.includes(id) ? l.filter((y) => y !== id) : [...l, id]; return save(`${tourDb().name}, ${i.label} : ${nm(id)}`, true); }
   if (d.item) return editItem(+d.item);
@@ -754,7 +762,7 @@ document.addEventListener("click", (e) => {
   }
 });
 document.addEventListener("change", (e) => {
-  if (e.target.dataset?.star && DB) return choosePoster(e.target.dataset.star, { star: e.target.value });
+  if (e.target.dataset?.star && DB) { const f = e.target.dataset.field; return choosePoster(e.target.dataset.star, { ...posterNow, [f]: e.target.value, [f === "star" ? "pose" : "pose2"]: undefined }); }
   const id = e.target.dataset?.who, p = id && e.target.value && DB?.players.find((x) => x.id === e.target.value); if (!p) return;
   p.wa = [...new Set([...(p.wa || []), id])]; save(`Votes WhatsApp de ${displayName(p)}`);
 });

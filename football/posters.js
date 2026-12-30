@@ -31,7 +31,7 @@ img.p{position:absolute;object-fit:contain}.badge{position:absolute;width:112px;
 .tag.coupe{background:#ffb21c;color:#1c1300}.tag.amical{background:#36d08a;color:#04271a}
 .form{display:inline-flex;gap:7px;vertical-align:middle}.form i{font:800 30px/44px S;width:44px;height:44px;text-align:center;border-radius:9px;background:#666f86}.form .V{background:#0f8a58}.form .D{background:#b0283f}
 .score{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:26px;position:absolute;left:0;right:0}.score .n{font:800 210px/.8 S}.score .tm{font:800 54px/.95 S;text-transform:uppercase}`;
-const FIT = `<script>document.fonts.ready.then(()=>{for(const e of document.querySelectorAll("[data-fit]")){let s=+e.dataset.fit;const H=+e.dataset.h||1e9;e.style.fontSize=s+"px";while(s>26&&(e.scrollWidth>e.clientWidth+1||e.offsetHeight>H)){s-=2;e.style.fontSize=s+"px"}}document.body.dataset.ready=1})</script>`;
+const FIT = `<script>document.fonts.ready.then(async()=>{for(const e of document.querySelectorAll("[data-fit]")){let s=+e.dataset.fit;const H=+e.dataset.h||1e9;e.style.fontSize=s+"px";while(s>26&&(e.scrollWidth>e.clientWidth+1||e.offsetHeight>H)){s-=2;e.style.fontSize=s+"px"}}const D=document.querySelector("[data-duo]");if(D){const I=[...D.children];await Promise.all(I.map(i=>i.complete||new Promise(r=>{i.onload=i.onerror=r})));const W=D.clientWidth,H=D.clientHeight,R=I.map(i=>i.naturalWidth/i.naturalHeight||.7);let w=R.map(q=>Math.min(H,Math.sqrt(.78/q)*H)*q);const over=w[0]+w[1]-W*1.06;if(over>0){const b=w[0]>w[1]?0:1,d=Math.min(over,w[b]-w[1-b]);w[b]-=d;w=w.map(x=>x-(over-d)/2)}const s=W-w[0]-w[1],X=[s>0?s*.3:s/4,s>0?s*.7+w[0]:s*.75+w[0]];I.forEach((i,k)=>{const h=w[k]/R[k];i.style.width=w[k]+"px";i.style.left=X[k]+"px";i.style.top=(H-h)*.62+"px"})}document.body.dataset.ready=1})</script>`;
 const page = (a, body, vars = "") => `<!doctype html><meta charset="utf-8"><style>${CSS(a)}</style><body style="${vars}">${body}${FIT}</body>`;
 const form = (f) => `<span class="form">${f.map((x) => `<i class="${x}">${x}</i>`).join("")}</span>`;
 const fit = (t, size, w, hmax, cls = "") => `<div class="t ${cls}" data-fit="${size}" data-h="${hmax}" style="width:${w}px;overflow-wrap:break-word">${t}</div>`;
@@ -47,32 +47,40 @@ const infoBand = (V, m) => { const opp = V.table.find((t) => t.id === m.opp_id),
 const labels = (m, st) => `<div class="abs" style="${st}"><span class="tag ${m.type}">${esc(short(m))}</span><div style="margin-top:12px;font-size:32px">${esc(compName(m))}</div></div>`;
 
 // What the admin chose for this game, or whose turn it is
-export const LAYOUTS = ["Sur le côté", "Trois visages", "Au centre"];
-export function posterChoice(V, m) {
-  const n = Math.max(0, turn(V, m)), star = V.players.find((p) => p.id === m.poster?.star) || featured(V, m);
-  return { layout: m.poster?.layout ?? n % 3, star, trio: [star, ...[0, 1, 2, 3].map((k) => featured(V, m, k)).filter((p) => p.id !== star.id)].slice(0, 3) };
+export const LAYOUTS = ["Nom en bas", "Trois visages", "Nom en haut"];
+// where each action looks: the two players face each other when possible (not listed = straight ahead)
+const LOOKS_LEFT = "colin-action tarek-action jean-loup-action2 jeremy-action2 leonardo-action2 mouty-action2 nicolas-action2 remi-action2 tarek-action2 elias-action3 jean-loup-action3 khaled-action3 leonardo-action3".split(" ");
+const LOOKS_RIGHT = "ayoub-action carl-action jean-loup-action khaled-action mouty-action remi-action amir-action2 ayoub-action2 carl-action2 colin-action2 khaled-action2 ziad-action2 carl-action3 jeremy-action3 nicolas-action3 tarek-action4".split(" ");
+const looks = (p, pose) => (LOOKS_LEFT.includes(`${p.id}-${pose}`) ? 1 : LOOKS_RIGHT.includes(`${p.id}-${pose}`) ? -1 : 0);
+export function posterChoice(V, m, a) {
+  const n = Math.max(0, turn(V, m)), c = m.poster || {}, P = (id) => V.players.find((p) => p.id === id), autos = [0, 1, 2, 3, 4].map((k) => featured(V, m, k)), poses = (p) => a?.poses?.(p.id) || ["action"];
+  const star = P(c.star) || autos.find((p) => p.id !== c.mate), mate = P(c.mate) || autos.find((p) => p.id !== star.id);
+  const of = (p, wanted, chosen) => { const l = poses(p); return l.includes(wanted) ? wanted : chosen ? l[0] : l[(n + V.players.indexOf(p)) % l.length]; };
+  const pose = of(star, c.pose, P(c.star)); let pose2 = of(mate, c.pose2, P(c.mate)); if (mate === star && pose2 === pose) { const l = poses(star); pose2 = l[(l.indexOf(pose) + 1) % l.length]; }
+  return { layout: c.layout ?? n % 3, star, pose, mate, pose2, trio: [...new Set([star, mate, ...autos])].slice(0, 3) };
 }
 
 export function matchPoster(V, m, a) {
-  const r = rng(m.key), n = Math.max(0, turn(V, m)), { layout, star, trio } = posterChoice(V, m), C = { champ: ["#14198a", "#1b2fe8", "#3d56ff"], coupe: ["#241a5e", "#3a2bb8", "#ffb21c"], amical: ["#0b4a47", "#0d6d63", "#36d08a"] }[m.type], glow = m.type === "coupe" ? 0.42 : 0.7, where = m.home ? "On reçoit" : "On va chez";
+  const r = rng(m.key), n = Math.max(0, turn(V, m)), choice = posterChoice(V, m, a), { layout, trio } = choice, C = { champ: ["#14198a", "#1b2fe8", "#3d56ff"], coupe: ["#241a5e", "#3a2bb8", "#ffb21c"], amical: ["#0b4a47", "#0d6d63", "#36d08a"] }[m.type], glow = m.type === "coupe" ? 0.42 : 0.7, where = m.home ? "On reçoit" : "On va chez";
   if (layout === 1) {                                      // manga panels: three determined faces above the name
     const who = trio, cut = ["0 0,100% 0,86% 100%,0 100%", "14% 0,100% 0,86% 100%,0 100%", "14% 0,100% 0,100% 100%,0 100%"], bg = [C[1], "#ffb21c", C[1]], x = [-6, 337, 680];
     return page(a, `<div class="bg" style="background:#050b24"></div>${who.map((p, k) => `<div class="abs" style="left:${x[k]}px;top:0;width:406px;height:480px;clip-path:polygon(${cut[k]});background:${bg[k]}">${rays(r, 200, 300, k === 1 ? "#fff" : C[2] === "#ffb21c" ? "#8f80ff" : C[2], 40, 150, 0.6).replace('class="bg"', 'class="abs" style="left:0;top:0;width:1080px"')}<img class="abs" src="${a.img(p.id, "face")}" style="left:${k === 1 ? -20 : k ? -8 : -32}px;top:6px;width:446px"></div>`).join("")}
       <img class="badge" src="${a.logo}" style="left:44px;top:508px">${labels(m, "left:176px;top:524px")}
       <div class="abs t sk" style="right:52px;top:536px;font-size:64px;color:#ffb21c">${where}</div><div class="abs" style="left:44px;top:660px;text-align:center">${fit(esc(m.opp), 168, 992, 150, "sk head")}</div>${infoBand(V, m).replace("height:300px", "height:270px").replace('font-size:92px', 'font-size:78px')}`);
   }
-  if (layout === 2) {                                      // the player in the middle, the name across the top
-    return page(a, `<div class="bg" style="background:radial-gradient(circle at 50% 50%,${C[1]},${C[0]} 70%)"></div>${rays(r, 540, 520, C[2], 90, 330, glow)}${dots("#ffffff38", "radial-gradient(circle at 50% 50%,transparent 45%,#000)")}
-      <div class="abs t sk" style="left:0;right:0;top:44px;text-align:center;font-size:62px;color:#ffb21c">${where}</div><div class="abs" style="left:40px;top:108px;text-align:center">${fit(esc(m.opp), 190, 1000, 180, "sk head")}</div>
-      <img class="p" src="${a.img(star.id, "action")}" style="left:170px;top:262px;width:740px;height:570px;object-position:50% 100%;filter:drop-shadow(0 0 0 #fff) drop-shadow(14px 14px 0 #050b2488)">
-      <img class="badge" src="${a.logo}" style="left:40px;top:320px">${labels(m, "left:40px;top:480px").replace("font-size:32px", "font-size:32px;max-width:230px")}${infoBand(V, m)}`);
+  const two = [[choice.star, choice.pose], [choice.mate, choice.pose2]]; if (looks(...two[0]) > looks(...two[1])) two.reverse();
+  const duo = (st) => `<div class="abs" data-duo style="left:0;width:1080px;${st}">${two.map(([p, pose], k) => `<img class="abs" src="${a.img(p.id, pose)}" style="filter:drop-shadow(0 0 0 #fff) drop-shadow(${k ? "-" : ""}12px 14px 0 #050b2477)">`).join("")}</div>`;
+  const band = infoBand(V, m) + `<img class="badge" src="${a.logo}" style="right:44px;bottom:96px;width:108px;height:135px">`, comp = compName(m);
+  if (layout === 2) {                                      // the name across the top, the two players under it
+    return page(a, `<div class="bg" style="background:radial-gradient(circle at 50% 55%,${C[1]},${C[0]} 70%)"></div>${rays(r, 540, 560, C[2], 90, 330, glow)}${dots("#ffffff38", "radial-gradient(circle at 50% 55%,transparent 45%,#000)")}
+      <div class="abs t sk" style="left:52px;top:44px;font-size:66px;color:#ffb21c">${where}</div><div class="abs" style="right:44px;top:42px;display:flex;gap:18px;align-items:center;text-align:right"><span style="font-size:29px;line-height:1.1;max-width:330px">${esc(comp)}</span><span class="tag ${m.type}" style="white-space:nowrap">${esc(short(m))}</span></div>
+      <div class="abs" style="left:40px;top:128px;text-align:center">${fit(esc(m.opp), 186, 1000, 172, "sk head")}</div>${duo("top:276px;height:556px")}${band}`);
   }
-  const left = n % 2 === 0, px = left ? 300 : 780, side = left ? "right:44px;text-align:right" : "left:44px";      // the player on one side
-  return page(a, `<div class="bg" style="background:${C[0]}"></div>${shards(left ? [["0,0 700,0 380,760 0,560", C[1]], ["1080,520 1080,1080 420,1080", C[1]]] : [["1080,0 400,0 700,760 1080,560", C[1]], ["0,520 0,1080 660,1080", C[1]]])}
-    ${rays(r, px, 470, C[2], 76, 360, glow)}${dots("#ffffff30", `linear-gradient(${left ? 250 : 110}deg,transparent 58%,#000)`)}
-    <img class="p" src="${a.img(star.id, "action")}" style="${left ? "left:-40px" : "right:-40px"};top:64px;width:720px;height:760px;object-position:${left ? "0" : "100%"} 60%;filter:drop-shadow(${left ? "" : "-"}14px 16px 0 #050b2488)">
-    <img class="badge" src="${a.logo}" style="top:38px;${left ? "right:44px" : "left:44px"}">${labels(m, `top:58px;${left ? "right:176px;text-align:right" : "left:176px"}`)}
-    <div class="abs" style="top:236px;${side};width:520px"><div class="t sk" style="font-size:64px;color:#ffb21c">${where}</div>${fit(esc(m.opp), 176, 520, 470, "sk head")}</div>${infoBand(V, m)}`);
+  // two halves, one player each, and the name across their legs
+  return page(a, `<div class="bg" style="background:${C[1]}"></div>${rays(r, 270, 330, C[2] === "#ffb21c" ? "#8f80ff" : C[2], 70, 280, 0.6)}<div class="bg" style="clip-path:polygon(600px 0,1080px 0,1080px 1080px,440px 1080px)"><div class="bg" style="background:#ffb21c"></div>${rays(r, 810, 330, "#fff", 70, 280, 0.6)}</div>${shards([["594,0 612,0 452,1080 434,1080", "#fff"]])}${dots("#050b2433", "linear-gradient(0deg,#000,transparent 70%)")}
+    ${duo("top:22px;height:630px")}
+    <div class="abs" style="left:44px;right:44px;top:528px;display:flex;justify-content:space-between;align-items:center"><span class="tag" style="background:#050b24;color:#ffb21c;font-size:50px;transform:skewX(-9deg)">${where}</span><span style="display:flex"><span class="tag" style="background:#050b24;color:#fff;border-radius:8px 0 0 8px;font:600 29px/38px B;text-transform:none;letter-spacing:0">${esc(comp || short(m))}</span>${comp ? `<span class="tag ${m.type}" style="border-radius:0 8px 8px 0;white-space:nowrap${m.type === "coupe" ? ";background:#fff;color:#101a6e" : ""}">${esc(short(m))}</span>` : ""}</span></div>
+    <div class="abs" style="left:40px;top:604px;text-align:center">${fit(esc(m.opp), 186, 1000, 172, "sk head")}</div>${band}`);
 }
 
 export function lineupPoster(V, m, a, spots) {
