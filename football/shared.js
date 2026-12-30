@@ -115,6 +115,19 @@ export function tally(votes, stats = {}, until = Infinity) {
   return { ids: Object.keys(n).filter((id) => n[id] === max).sort((a, b) => s(b, "g") - s(a, "g") || s(b, "a") - s(a, "a") || a.localeCompare(b)).slice(0, 3), votes: max, total: Object.values(n).reduce((a, b) => a + b, 0) };
 }
 
+/* Shirts of a team, from the free text of the FSGT site: "Jaune ou noir", "1 BLANC - 2 EARTH GOLD", "1- NOIR RAYE BLANC", "Rouge et noir".
+   At most two, each { label, colours: [one or two], stripes }. Unknown words give a grey shirt with the club's own words. */
+const TINTS = [["bleu ?(?:marine|fonce|nuit)|marine", "#14204f"], ["bleu ?(?:royal|roi)|royal", "#1d43d8"], ["bleu ?(?:ciel|clair)|ciel", "#7cc4f5"], ["turquoise|cyan", "#22b8c5"], ["bleue?|blue", "#1f55d6"], ["noire?|black", "#15171c"], ["blanc(?:he)?|white", "#ffffff"], ["bordeaux|grenat", "#7a1630"], ["rouge|red", "#d8222f"], ["vert(?:e)? ?(?:fonce|bouteille)", "#0f5130"], ["vert(?:e)? ?(?:fluo|clair|pomme)", "#7ddc3a"], ["verte?|green", "#1f9a4b"], ["jaune|yellow", "#ffd91f"], ["orange", "#ff7a1a"], ["rose|pink", "#ff6fae"], ["violet(?:te)?|mauve|purple", "#7a3bc4"], ["gris(?:e)?|argent|grey|gray", "#9aa3b5"], ["marron|brun", "#6f4426"], ["beige|creme", "#e6d3a8"], ["earth gold|gold|doree?|or", "#c99a35"]];
+const TINT = new RegExp(`\\b(?:${TINTS.map(([w]) => `(${w})`).join("|")})(?:es|s)?\\b`, "g");
+export function shirtsOf(raw) {
+  const t = String(raw || "").replace(/\s+/g, " ").trim(); if (!t) return [];
+  const parts = /(^|\s)1\s*[-.:)]?\s*\S/.test(t) ? t.split(/(?:^|[\s,;/-]+)[1-9](?=[\s.:)-])\s*[-.:)]*\s*/) : t.split(/\s+ou\s+|\s*[/;,]\s*/i);
+  return parts.map((p) => p.replace(/^[\s-]+|[\s-]+$/g, "")).filter(Boolean).slice(0, 2).map((p) => {
+    const plain = p.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), found = [...plain.matchAll(TINT)].map((m) => TINTS[m.slice(1).findIndex(Boolean)][1]);
+    const label = p.toLowerCase().replace(/\bray[eé]e?s?\b/, "rayé"); return { label: label.charAt(0).toUpperCase() + label.slice(1), colours: [...new Set(found)].slice(0, 2), stripes: /ray|bande/.test(plain) };
+  });
+}
+
 export function buildView(db, league, { drafts = false, wa = null } = {}) {      // drafts: lineups not published yet (admin only)
   migrate(db);
   if (wa) { db = structuredClone(db); mergeVotes(db, wa); }
@@ -157,7 +170,7 @@ export function buildView(db, league, { drafts = false, wa = null } = {}) {     
     pres.yes = squad;
     return { squad, waiting, lineup: line && (line.shown || drafts || played || Date.now() > kick) ? line : null, key: m.key, type: m.type, comp: m.comp, round: m.round, own: !!m.own, date: m.date, time, rdv: g.rdv || (time ? minus(time, +S.rdv || 0) : null), home,
       opp: home ? m.away : m.home, opp_id: home ? m.aid : m.hid, gf, ga, res: played ? (gf > ga ? "V" : gf < ga ? "D" : "N") : null, ff: !!m.ff,
-      venue: g.venue || m.vid, pitch: g.venue ? "" : m.pitch, note: g.note || "", fsgt_note: m.note, jersey: g.jersey || null, poster: g.poster || null, cheer: g.cheer || null, presence: pres, when, stats: g.stats || {}, motm: (played && motm[m.key]) || null };
+      venue: g.venue || m.vid, pitch: g.venue ? "" : m.pitch, note: g.note || "", fsgt_note: m.note, jersey: g.jersey || null, poster: g.poster || null, cheer: g.cheer || null, opp_colours: league.colours?.[home ? m.aid : m.hid]?.text || "", presence: pres, when, stats: g.stats || {}, motm: (played && motm[m.key]) || null };
   });
 
   // last 5 championship results of every team, oldest first

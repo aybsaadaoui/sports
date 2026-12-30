@@ -231,6 +231,10 @@ table.kit td:nth-child(3),table.kit th:nth-child(3){text-align:left}
 .kt{flex:none;width:66px;height:66px;border-radius:12px;display:grid;place-items:center;background:#050b24}
 .kt.home{background:#fff}
 .kitline .kt svg{width:54px;height:54px}
+.shirts{display:grid;grid-template-columns:1fr 1fr;gap:14px}.tees{display:flex;gap:10px;margin-top:7px}
+.tee{display:grid;justify-items:center;align-content:start;gap:5px;width:62px;padding:0;border:0;background:none;color:inherit;text-align:center}.tee small{font-size:13px;line-height:1.15;color:var(--muted);overflow-wrap:anywhere}
+.tee .kt{width:58px;height:58px}.tee .kt svg{width:46px;height:46px}
+.tees.set button[aria-pressed="false"]{opacity:.45}.tee[aria-pressed="true"] .kt{box-shadow:0 0 0 3px var(--panel),0 0 0 6px var(--gold)}.tee[aria-pressed="true"] small{color:#fff;font-weight:700}
 
 /* anime portraits: a light tile, so the blue kit stands out */
 .pl{padding:0 0 12px;overflow:hidden}

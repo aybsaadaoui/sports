@@ -1,4 +1,4 @@
-import { buildView, unknownVoters, openView, newCode, codeFrom, migrate, displayName, slug, KIT_STATUS, ANSWERS, kickoffMs, openBytes, FORMATIONS, SQUAD, spotsOf, lineupOf } from "./shared.js";
+import { buildView, unknownVoters, openView, newCode, codeFrom, migrate, displayName, slug, KIT_STATUS, ANSWERS, kickoffMs, openBytes, FORMATIONS, SQUAD, spotsOf, lineupOf, shirtsOf } from "./shared.js";
 import { DEPS, project } from "./idf.js";
 import qrcode from "./qr.js";
 
@@ -57,6 +57,18 @@ async function loadFaces() {
   }));
 }
 const JERSEY = { home: "Maillot bleu", away: "Maillot blanc" };
+/* an opponent's shirt: plain, striped, or half and half */
+function theirShirt({ colours: [a = "#7d88a8", b], stripes, label }) {
+  const id = "o" + ++uid, body = "M31 9 8 21l8 23 11-5v54h46V39l11 5 8-23L69 9c-6 9-32 9-38 0Z", dark = [a, b].filter(Boolean).every((c) => { const n = parseInt(c.slice(1), 16); return (n >> 16) * 0.3 + ((n >> 8) & 255) * 0.59 + (n & 255) * 0.11 < 120; });
+  return `<span class="tee"><span class="kt ${dark ? "home" : ""}"><svg viewBox="0 0 100 100" aria-hidden="true"><clipPath id="${id}"><path d="${body}"/></clipPath><g clip-path="url(#${id})"><path d="M0 0h100v100H0z" fill="${a}"/>${b ? `<path d="${stripes ? "M14 0h9v100h-9zM32 0h9v100h-9zM50 0h9v100h-9zM68 0h9v100h-9zM86 0h9v100h-9z" : "M50 0h50v100H50z"}" fill="${b}"/>` : ""}</g><path d="${body}" fill="none" stroke="#8a93ad" stroke-width="2.500"/></svg></span><small>${esc(label)}</small></span>`;
+}
+// our shirt (the admin taps the one we wear, and taps it again to undo) next to theirs, for information
+function shirtRow(m, attr) {
+  const ours = attr ? ["home", "away"].map((k) => `<button class="tee" ${attr(m.jersey === k ? "" : k)} aria-pressed="${m.jersey === k}" aria-label="${JERSEY[k]}"><span class="kt ${k}">${jersey("", k)}</span><small>${k === "home" ? "Bleu" : "Blanc"}</small></button>`).join("")
+    : `<span class="tee"><span class="kt ${m.jersey || "tbd"}">${jersey(m.jersey ? "" : "?", m.jersey || "tbd")}</span><small>${m.jersey === "home" ? "Bleu" : m.jersey ? "Blanc" : "À confirmer"}</small></span>`, theirs = shirtsOf(m.opp_colours);
+  return `<div class="shirts"><div><div class="lab">Notre maillot${attr && !m.jersey ? " : à choisir" : ""}</div><div class="tees ${m.jersey ? "set" : ""}">${ours}</div></div>
+    <div><div class="lab">Maillot adversaire</div>${theirs.length ? `<div class="tees">${theirs.map(theirShirt).join("")}</div>` : `<p class="small muted">Non indiqué par la FSGT</p>`}</div></div>`;
+}
 const tick = `<svg viewBox="0 0 24 24"><path d="m5 13 5 5 9-11"/></svg>`;
 const form = (f) => `<span class="form" aria-label="Derniers résultats">${f.map((r) => `<i class="${r}">${r}</i>`).join("")}</span>`;
 const nameTag = (p, cls, extra = "") => `<${extra ? "button" : "span"} class="name ${cls}${p.id === me ? " me" : ""}" ${extra}>${esc(p.name)}</${extra ? "button" : "span"}>`;
@@ -366,7 +378,7 @@ function pageLineup() {
       <div class="acts"><button class="btn" data-act="line-auto" ${m.squad.length && !full ? "" : "disabled"}>Compléter automatiquement</button><button class="btn" data-act="line-clear" ${l.spots.some(Boolean) ? "" : "disabled"}>Vider</button></div></section>
     <div class="stack"><section class="card"><div class="lab">${full ? "Remplaçants" : "À placer"} (${l.bench.length})</div>${l.bench.length ? `<div class="subs">${l.bench.map((id) => mini(player(id), m, `data-lp="${esc(id)}"`, pick?.pid === id)).join("")}</div>` : `<p class="muted">${m.squad.length ? "Tous les présents sont sur le terrain." : "Personne n'est encore présent pour ce match."}</p>`}
         ${m.waiting.length ? `<div class="lab">Liste d'attente (${m.waiting.length})</div><div class="names">${m.waiting.map((id) => nameTag(player(id), "wait")).join("")}</div><p class="small muted">${SQUAD} joueurs maximum. Le premier de la liste entre dès qu'un présent se désiste.</p>` : ""}</section>
-      <section class="card"><div class="f"><span>Couleur du maillot</span>${seg("lj", m.jersey || "", [["home", "Bleu"], ["away", "Blanc"], ["", "À confirmer"]])}</div>
+      <section class="card">${shirtRow(m, (k) => `data-lj="${k}"`)}
         <p>${l.shown || m.res ? "Les joueurs voient cette composition." : "Brouillon : toi seul vois cette composition."}</p><button class="btn ${l.shown ? "" : "main"}" data-act="line-show" ${l.shown || l.spots.some(Boolean) ? "" : "disabled"}>${l.shown ? "Masquer aux joueurs" : "Publier pour les joueurs"}</button>${!l.shown && !full && l.spots.some(Boolean) ? `<p class="small muted">Il reste ${l.spots.filter((x) => !x).length} poste${l.spots.filter((x) => !x).length > 1 ? "s" : ""} libre${l.spots.filter((x) => !x).length > 1 ? "s" : ""}.</p>` : ""}</section></div>`;
 }
 // New shape: everyone goes to the closest spot (the goalkeeper stays in goal), always starting from the last
@@ -531,7 +543,7 @@ function gameSheet(key) {
     <button class="link" data-team="${esc(m.opp_id)}">Matchs et stats de ${esc(m.opp)}</button>
     ${m.note ? `<p>${esc(m.note)}</p>` : ""}
     ${v ? `<div><b>${esc(place(m))}</b><p class="muted">${esc(v.address)}</p>${v.notes ? `<p>${esc(v.notes)}</p>` : ""}</div>${go(v)}` : m.res ? "" : `<p class="muted">${esc(place(m))}</p>`}
-    ${DB && !m.res ? `<div class="f"><span>Couleur du maillot</span><div class="seg">${[["home", "Bleu"], ["away", "Blanc"], ["", "À confirmer"]].map(([k, l]) => `<button data-jersey="${esc(key)}|${k}" aria-pressed="${(m.jersey || "") === k}">${l}</button>`).join("")}</div></div>`
+    ${!m.res ? shirtRow(m, DB && ((k) => `data-jersey="${esc(key)}|${k}"`))
       : m.jersey ? `<div class="kitline"><span class="kt ${m.jersey}">${jersey("", m.jersey)}</span>${esc(JERSEY[m.jersey])}, short bleu</div>` : ""}
     ${m.lineup ? `<div class="h"><h2>Composition</h2><span class="muted">${m.lineup.formation}${m.lineup.shown || m.res ? "" : ", brouillon"}</span></div>${pitch(m)}${bench(m)}` : ""}
     ${DB && P.yes.length ? `<button class="btn gold" data-lineup="${esc(key)}">${m.lineup ? "Modifier la composition" : "Faire la composition"}</button>` : ""}
