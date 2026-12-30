@@ -1,4 +1,4 @@
-import { buildView, unknownVoters, openView, newCode, codeFrom, migrate, displayName, slug, KIT_STATUS, ANSWERS, kickoffMs, openBytes, FORMATIONS, SQUAD, spotsOf, lineupOf, shirtsOf } from "./shared.js";
+import { buildView, unknownVoters, openView, newCode, codeFrom, migrate, displayName, slug, KIT_STATUS, ANSWERS, kickoffMs, openBytes, FORMATIONS, SQUAD, spotsOf, lineupOf, shirtsOf, seasonDates } from "./shared.js";
 import { DEPS, project } from "./idf.js";
 import qrcode from "./qr.js";
 
@@ -16,6 +16,7 @@ let DB = null, LEAGUE = null, dbSha = null;   // admin only
 let admin = null;           // { repo, token }
 try { admin = JSON.parse(store.get("admin") || "null"); } catch { /* ignore */ }
 let page = "home", matchTab = "games", failed = "", teamId = null, tourId = null, viewAs = false;
+let archive = null;          // a finished season is on screen: { V, DB, page } to come back to
 const trail = [];            // pages behind a team page, for "Retour"
 
 /* ---------- dates ---------- */
@@ -235,7 +236,7 @@ function calendarView() {
     <section class="card flush">${head("Résultats")}<div class="rows">${done.map(matchRow).join("") || `<p class="empty">Aucun résultat pour l'instant.</p>`}</div></section>`;
 }
 function monthView() {
-  if (!calRef) { const t = today(); calRef = new Date(t.getFullYear(), t.getMonth(), 1); }
+  if (!calRef) { const t = archive ? D(V.matches.at(-1)?.date || iso(today())) : today(); calRef = new Date(t.getFullYear(), t.getMonth(), 1); }
   const y = calRef.getFullYear(), mo = calRef.getMonth(), start = new Date(y, mo, 1 - ((new Date(y, mo, 1).getDay() + 6) % 7));
   const days = Math.ceil(((new Date(y, mo + 1, 0) - start) / 864e5 + 1) / 7) * 7, now = iso(today());
   const cells = Array.from({ length: days }, (_, i) => { const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + i), k = iso(d);
@@ -497,7 +498,8 @@ function pageMore() {
   const rows = [["fees", "Cotisations", `${V.players.filter((p) => p.paid).length}/${V.players.length} à jour`], ["kit", "Équipement", `${got}/${V.players.length} joueurs équipés`], ["venues", "Terrains", "Adresses, Waze et Google Maps"]];
   if (DB) rows.push(["settings", "Réglages", "Saison, cotisation, licences, liens des joueurs"]);
   return `<section class="card flush menu span">${rows.map(([k, t, s]) => `<button class="row two" data-page="${k}"><span><span class="t">${t}</span><br><span class="s">${s}</span></span><span class="muted">›</span></button>`).join("")}
-    ${DB ? "" : `<button class="row two" data-act="admin"><span class="t">Administration</span><span class="muted">›</span></button>`}</section>
+    ${DB || archive ? "" : `<button class="row two" data-act="admin"><span class="t">Administration</span><span class="muted">›</span></button>`}</section>
+    ${!archive && V.seasons?.past.length ? `<section class="card flush menu span">${head("Saisons précédentes")}${V.seasons.past.map((s) => `<button class="row two" data-act="season" data-season="${esc(s.season)}"><span><span class="t">Saison ${esc(s.season)}</span><br><span class="s">${s.results} matchs joués</span></span><span class="muted">›</span></button>`).join("")}</section>` : ""}
     <p class="small muted span">Calendrier et classement : <a href="${esc(V.source)}" target="_blank" rel="noopener">site FSGT Île-de-France</a>, lus ${esc(when(V.updated))}.</p>`;
 }
 function pageKit() {
@@ -519,6 +521,8 @@ function pageSettings() {
   const row = (a, b) => `<div class="row two"><span class="t">${a}</span><span class="muted">${esc(b)}</span></div>`;
   return `<section class="card flush">${head("Réglages", `<button class="link" data-act="edit-settings">Modifier</button>`)}${row("Saison", S.season)}${row("Cotisation", euro(S.fee))}${row("Rendez-vous", `${S.rdv} min avant le match`)}${row("Groupe WhatsApp", S.wa_group)}${row("Championnat FSGT", `n° ${S.fsgt_group}`)}
       ${row("Envois WhatsApp", S.wa_live ? "Dans le groupe" : "Test, au robot seulement")}</section>
+    <section class="card">${head("Archives")}${SEASONS?.current?.season === S.season ? `<p><b>Saison ${esc(S.season)}</b> : ${SEASONS.current.games} de nos matchs, ${SEASONS.current.all} avec ceux des autres équipes. Dernière copie : ${esc(when(SEASONS.current.saved_at))}.</p>` : `<p class="gold">La saison ${esc(S.season)} n'a pas encore de copie.</p>`}${(SEASONS?.past || []).map((s) => `<button class="link" data-act="season" data-season="${esc(s.season)}">Ouvrir la saison ${esc(s.season)}</button>`).join("")}
+      <p class="small muted">La copie se met à jour toute seule. Quand tu changes de saison dans les réglages, elle reste consultable par tous dans « Plus ».</p></section>
     <section class="card">${head("Licences", `<span class="muted">${ps.filter((p) => lic[p.id]).length}/${ps.length}</span>`)}<div class="names">${ps.map((p) => `<button class="name ${lic[p.id] ? "ok" : "wait"}" data-lic="${esc(p.id)}">${esc(displayName(p))}</button>`).join("")}</div><p class="small muted">Touche un nom quand sa licence ${esc(S.season)} est validée.</p></section>
     <section class="card flush span">${head("Liens personnels")}<p class="small muted" style="padding:0 16px 12px">Envoie à chacun son lien en message privé. Celui qui a le lien est connecté à sa place.</p>
       ${ps.map((p) => `<div class="row two"><span class="t">${esc(displayName(p))}</span><span class="acts"><button class="btn" data-as="${esc(p.id)}">Voir</button><button class="btn" data-link="${esc(p.id)}">Copier</button><button class="btn" data-renew="${esc(p.id)}">Nouveau</button></span></div>`).join("")}</section>
@@ -537,7 +541,7 @@ function render() {
   $("#nav").hidden = false;
   $("#nav").innerHTML = PAGES.map(([k, l, i]) => `<button data-page="${k}" ${k === (SUB[page] || page) ? `aria-current="page"` : ""}><svg viewBox="0 0 24 24" aria-hidden="true">${i}</svg>${l}</button>`).join("");
   main.className = "cols";
-  main.innerHTML = ({ home: pageHome, games: pageGames, squad: pageSquad, tour: pageTour, team: pageTeam, more: pageMore, fees: () => feesCard(false), venues: pageVenues, kit: pageKit, lineup: DB ? pageLineup : pageGames, fdm: DB ? () => `<div id="fdm" class="span cols2"></div>` : pageGames, settings: DB ? pageSettings : pageMore }[page])();
+  main.innerHTML = (archive ? `<div class="asbar span old"><span>Saison ${esc(V.season)}, terminée</span><button class="btn main" data-act="season-back">Revenir à la saison en cours</button></div>` : "") + ({ home: pageHome, games: pageGames, squad: pageSquad, tour: pageTour, team: pageTeam, more: pageMore, fees: () => feesCard(false), venues: pageVenues, kit: pageKit, lineup: DB ? pageLineup : pageGames, fdm: DB ? () => `<div id="fdm" class="span cols2"></div>` : pageGames, settings: DB ? pageSettings : pageMore }[page])();
   loadFaces(); if (page === "fdm" && DB) openSheet();
 }
 // the official match sheet: its code and the PDF tools are only fetched here, by the admin
@@ -685,13 +689,14 @@ async function loadAdmin() {
   const [d, l] = await Promise.all([gh(`/contents/${DATA}/db.json`), gh(`/contents/${DATA}/league.json`)]);
   DB = migrate(JSON.parse(b64dec(d.content))); dbSha = d.sha; LEAGUE = JSON.parse(b64dec(l.content));
   try { PORTRAITS = JSON.parse(b64dec((await gh("/contents/football/portraits/index.json")).content)); } catch { PORTRAITS = null; }
+  try { SEASONS = JSON.parse(b64dec((await gh(`/contents/${DATA}/seasons/index.json`)).content)); } catch { SEASONS = null; }
   try { WA = JSON.parse(b64dec((await gh(`/contents/${DATA}/wa.json`)).content)); } catch { WA = {}; }
   V = adminView();
 }
 let writing = null, lastMsg = "", due = 0;
 window.addEventListener("beforeunload", (e) => { if (writing) e.preventDefault(); });     // unsaved changes: ask before leaving
-let PORTRAITS = null, WA = {};
-const adminView = () => ({ ...buildView(DB, LEAGUE, { drafts: true, wa: WA }), portraits: PORTRAITS });
+let PORTRAITS = null, WA = {}, SEASONS = null;
+const adminView = () => ({ ...buildView(DB, LEAGUE, { drafts: true, wa: WA }), seasons: SEASONS?.past.length ? SEASONS : null, portraits: PORTRAITS });
 function save(msg, keepSheet, wait = 700) {
   V = adminView(); lastMsg = msg; due = Date.now() + wait;
   if (!keepSheet) closeSheet();
@@ -740,8 +745,25 @@ const ACT = {
   "edit-settings": () => {
     const S = DB.settings;
     formSheet("Réglages", [["", [["season", "Saison", "text", S.season], ["fee", "Cotisation (€)", "number", S.fee], ["rdv", "Rendez-vous (minutes avant)", "number", S.rdv], ["payee", "Compte à créditer", "text", S.payee, { full: 1 }], ["wa_group", "Groupe WhatsApp", "text", S.wa_group], ["fsgt_group", "N° championnat FSGT (g=)", "text", S.fsgt_group], ["team", "Nom de l'équipe sur le site FSGT", "text", S.team, { full: 1 }], ["wa_live", "Envoyer dans le groupe (sinon : test)", "check", S.wa_live]]]],
-      (d) => { Object.assign(S, d, { fee: +d.fee || 0, rdv: Math.max(0, +d.rdv || 0) }); return save("Réglages modifiés"); });
+      (d) => {
+        d.season = d.season.trim();
+        if (d.season !== S.season) {              // a new season: only once the old one is safely kept
+          if (!seasonDates(d.season)) return toast("Écris la saison comme ceci : 2027-2028", 6000);
+          if (d.season > S.season && SEASONS?.current?.season !== S.season) return toast(`La saison ${S.season} n'est pas encore archivée. Réessaie dans quelques minutes.`, 7000);
+          if (d.season < S.season) return toast("Pour revoir une ancienne saison, ouvre-la dans « Plus »", 6000);
+        }
+        Object.assign(S, d, { fee: +d.fee || 0, rdv: Math.max(0, +d.rdv || 0) }); return save("Réglages modifiés"); });
   },
+  season: async (b) => {                         // read only: the admin's tools are put aside meanwhile
+    const s = V.seasons.past.find((x) => x.season === b.dataset.season);
+    try {
+      if (writing) await writing;
+      const r = await fetch(`s/${s.file}.bin`); if (!r.ok) throw new Error(r.status);
+      const old = JSON.parse(new TextDecoder().decode(await openBytes(V.seasons.key, new Uint8Array(await r.arrayBuffer()))));
+      archive = { V, DB, page }; V = { ...old, portraits: V.portraits }; DB = null; page = "games"; matchTab = "games"; teamId = tourId = calRef = roundN = null; trail.length = 0; closeSheet(); render(); window.scrollTo(0, 0);
+    } catch { toast("Impossible d'ouvrir cette saison. Vérifie ta connexion et réessaie.", 6000); }
+  },
+  "season-back": () => { ({ V, DB, page } = archive); archive = null; matchTab = "games"; teamId = tourId = calRef = roundN = null; trail.length = 0; closeSheet(); render(); window.scrollTo(0, 0); },
   "add-tour": () => editTour(true),
   "edit-tour": () => editTour(false),
   "all-tours": () => { tourId = null; render(); window.scrollTo(0, 0); },

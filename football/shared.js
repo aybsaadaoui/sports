@@ -18,6 +18,17 @@ export function competition(title) {
 // Championship games keep the short key; other competitions add theirs (two teams can meet in both).
 export const gameKey = (m) => `${/championnat/i.test(m.round) ? "" : slug(m.round) + ":"}${m.home_id || slug(m.home)}-${m.away_id || slug(m.away)}`;
 
+// Seasons run from 1 August to 31 July. Games of the first season keep their plain key; later seasons put theirs in
+// front: the same two teams can meet again next year, and must not inherit this year's answers, goals or posts.
+const FIRST = "2026-2027";
+export const seasonDates = (s) => { const m = /^(\d{4})-(\d{4})$/.exec(s || ""); return m && +m[2] === +m[1] + 1 ? [`${m[1]}-08-01`, `${m[2]}-07-31`] : null; };
+export const inSeason = (date, s) => { const w = seasonDates(s); return !w || !date || (date >= w[0] && date <= w[1]); };
+const notPast = (date, s) => !date || date >= (seasonDates(s)?.[0] || "");      // typed in by the admin: a tournament of next September shows at once
+export const leagueSeason = (l) => l?.season || FIRST;
+export const seasonKey = (s, key) => (!s || s === FIRST ? key : `${s}:${key}`);
+// FSGT data of another season than the one in the settings: keep only the stadiums and the clubs' details
+export const leagueFor = (l, s) => (!s || leagueSeason(l) === s ? l : { ...l, season: s, title: "", matches: [], others: [], standings: [], cup_no: {} });
+
 export function mapLinks(address) {
   const q = encodeURIComponent(address || "");
   return { maps: `https://www.google.com/maps/search/?api=1&query=${q}`, waze: `https://waze.com/ul?q=${q}&navigate=yes` };
@@ -132,7 +143,7 @@ export function buildView(db, league, { drafts = false, wa = null } = {}) {     
   migrate(db);
   if (wa) { db = structuredClone(db); mergeVotes(db, wa); }
   const motm = Object.assign({}, ...boxes(db, wa).map((b) => Object.fromEntries(Object.entries(b.games || {}).filter(([, g]) => g.motm?.ids?.length).map(([k, g]) => [k, { ids: g.motm.ids, votes: g.motm.votes, total: g.motm.total }]))));
-  const S = db.settings, season = S.season;
+  const S = db.settings, season = S.season; league = leagueFor(league, season);
   const fees = (db.fees || {})[season] || {}, lic = (db.licences || {})[season] || {};
   const { venues, byId } = mergeVenues(db, league);
   const isUs = (n) => norm(n) === norm(S.team);
@@ -149,10 +160,10 @@ export function buildView(db, league, { drafts = false, wa = null } = {}) {     
   const tid = (name, id) => (isUs(name) ? "us" : id || slug(name));
   const real = (m) => m.home && m.away && !/^exempt$/i.test(m.home) && !/^exempt$/i.test(m.away);
   const raw = [...(league.matches || []).map((m) => [m, true]), ...(league.others || []).map((m) => [m, false])].filter(([m]) => real(m));
-  const all = raw.map(([m, group]) => { const c = competition(m.round); return { key: gameKey(m), date: m.date, time: m.kickoff || null, type: c.type, comp: c.comp, round: c.round, n: c.n, group,
+  const all = raw.map(([m, group]) => { const c = competition(m.round); return { key: seasonKey(season, gameKey(m)), date: m.date, time: m.kickoff || null, type: c.type, comp: c.comp, round: c.round, n: c.n, group,
     home: m.home, hid: tid(m.home, m.home_id), away: m.away, aid: tid(m.away, m.away_id), hg: m.home_goals ?? null, ag: m.away_goals ?? null, ff: m.forfeit || "", note: m.note || "",
     pitch: m.venue || "", vid: byId[m.venue_id] || null }; });
-  for (const f of db.friendlies) {
+  for (const f of db.friendlies.filter((x) => notPast(x.date, season))) {
     const them = tid(f.opp), H = f.home !== false, done = f.gf !== null && f.gf !== undefined && f.ga !== null && f.ga !== undefined;
     all.push({ key: f.id, date: f.date, time: f.time || null, type: f.type || "amical", comp: f.comp || TYPES[f.type || "amical"], round: "", n: null, group: false, own: true,
       home: H ? S.team : f.opp, hid: H ? "us" : them, away: H ? f.opp : S.team, aid: H ? them : "us", hg: done ? (H ? f.gf : f.ga) : null, ag: done ? (H ? f.ga : f.gf) : null, ff: "", note: "", pitch: "", vid: f.venue || null });
@@ -185,7 +196,7 @@ export function buildView(db, league, { drafts = false, wa = null } = {}) {     
     played: t.played, w: t.won, d: t.drawn, l: t.lost, f: (t.forfeits || 0) + (t.penalties || 0), gf: t.goals_for, ga: t.goals_against, diff: t.goal_diff ?? t.goals_for - t.goals_against,
     form: (form[id] || []).slice(-5) }; });
 
-  const tournaments = db.tournaments.map((t) => ({ ...t, participants: (t.participants || []).filter((i) => ids.has(i)), costs: t.costs || [],
+  const tournaments = db.tournaments.filter((t) => notPast(t.start, season)).map((t) => ({ ...t, participants: (t.participants || []).filter((i) => ids.has(i)), costs: t.costs || [],
     items: (t.items || []).map((i) => ({ ...i, done_by: (i.done_by || []).filter((x) => ids.has(x)) })) }))
     .sort((a, b) => String(a.start || "9999").localeCompare(String(b.start || "9999")));
 
