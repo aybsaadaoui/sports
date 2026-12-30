@@ -34,12 +34,14 @@ const euro = (n) => `${Number(n || 0).toLocaleString("fr-FR", { maximumFractionD
 const player = (id) => V.players.find((p) => p.id === id);
 const byName = (a, b) => a.name.localeCompare(b.name, "fr");
 let uid = 0;
+// the slb logo, drawn to stay sharp at any size
+const SLB = `<g transform="translate(9 8.600) scale(.82)"><g fill="#0a2a94"><path d="M30 39c6 0 9.500 4 12.500 8s5 6.200 8.700 7.300H30z"/><path d="M48.300 52H70.500v6.800H61c-5.700 0-9.500-3-12.700-6.800z"/></g><g fill="none" stroke="#0a2a94" stroke-width="2.400"><path d="M54.200 43c-.6-1-1.600-1.500-2.800-1.500-1.600 0-2.700.8-2.700 2 0 3 5.700 1.200 5.700 4.200 0 1.300-1.200 2.100-3 2.100-1.400 0-2.500-.5-3.100-1.600M58.200 35.500v14.600M62.400 35.500v14.600"/><circle cx="66.300" cy="45.600" r="3.600"/></g></g>`;
 function jersey(num, kind = "home") {
   const c = { home: ["#1a1f9e", "#2239ff", "#fff", "#1a1f9e"], away: ["#fff", "#fff", "#1c2fa0", "#1c2fa0"], gk: ["#0e5a30", "#77c443", "#fff", "#0e5a30"], tbd: ["none", "none", "#fff", "none"] }[kind];
   const id = "j" + ++uid, body = "M31 9 8 21l8 23 11-5v54h46V39l11 5 8-23L69 9c-6 9-32 9-38 0Z";
   return `<svg viewBox="0 0 100 100" aria-hidden="true"><clipPath id="${id}"><path d="${body}"/></clipPath><g clip-path="url(#${id})">
     <path d="M0 0h100v100H0z" fill="${c[0]}"/><path d="M24 0h20l11 47-31-12zM52 60l26 11v26H72z" fill="${c[1]}"/>
-    ${kind === "away" ? `<path d="M28 6c8 13 36 13 44 0l3 3C64 23 36 23 25 9zM9 36l19-7 1 6-19 8zM91 36l-19-7-1 6 19 8z" fill="${c[3]}"/>` : ""}</g>
+    ${kind === "away" && !num ? SLB : ""}</g>
     <text x="50" y="68" text-anchor="middle" font-family="Saira Extra Condensed,Arial Narrow,sans-serif" font-weight="800" font-size="42" fill="${c[2]}">${esc(num ?? "")}</text>${kind === "tbd" ? `<path d="${body}" fill="none" stroke="#fff" stroke-width="5" stroke-dasharray="9 6"/>` : ""}</svg>`;
 }
 /* portraits: encrypted files, opened on this phone; the jersey shows until then, or if there is none */
