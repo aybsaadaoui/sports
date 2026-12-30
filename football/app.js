@@ -278,26 +278,57 @@ async function drawing(name) {
   return drawn[name];
 }
 let posterRun = 0, posterNow = null, posterFiles = null;      // posterFiles: names of the pictures in the private repo
+const pictureNames = async () => (posterFiles ||= await gh("/contents/football/posters").then((l) => l.map((x) => x.name.replace(/\.webp$/, ""))).catch(() => null));
+const posesOf = (id, kind = "action") => { const l = (posterFiles || []).filter((n) => n.startsWith(`${id}-${kind}`) && /^\d*$/.test(n.slice(id.length + 1 + kind.length))).map((n) => n.slice(id.length + 1)).sort(); return l.length ? l : [kind]; };
+const isSent = (key, kind) => Object.entries(WA).some(([box, s]) => s?.games?.[key]?.[kind] && box === (DB.settings.wa_live ? "live" : "test"));
+const shapes = {};                              // picture name -> width / height, known once it has been fetched
+async function shapeOf(name) { const i = new Image(); i.src = await drawing(name); await i.decode(); shapes[name] = i.naturalWidth / i.naturalHeight; }
+// draw: (pictures) => HTML of the poster. Shapes it needs and does not know yet are fetched, then it is drawn again
+async function withShapes(draw) {
+  const here = new URL(".", location.href).href.split("#")[0], used = new Set(), a = { poses: posesOf, has: (id, pose) => !!posterFiles?.includes(`${id}-${pose}`), ratio: (id, pose) => { const n = `${id}-${pose}`; if (!shapes[n]) throw { shape: n }; return shapes[n]; }, img: (id, pose) => { used.add(`${id}-${pose}`); return `@@${id}-${pose}@@`; }, logo: here + "logo-512.png", font: (f) => `${here}fonts/${f}` };
+  for (let i = 0; ; i++) { used.clear(); try { return { out: draw(a), used }; } catch (e) { if (!e.shape || i > 12) throw e; await shapeOf(e.shape); } }
+}
+async function showPoster(run, draw) {
+  try {
+    let { out: html, used } = await withShapes(draw); for (const n of used) html = html.replaceAll(`@@${n}@@`, await drawing(n));
+    const box = document.querySelector("#sheet .poster"); if (!box || run !== posterRun) return;                   // closed or changed meanwhile
+    const f = document.createElement("iframe"); f.title = "Aperçu de l'affiche"; f.srcdoc = html; f.style.transform = `scale(${box.clientWidth / 1080})`; box.replaceChildren(f);
+  } catch (e) { const box = document.querySelector("#sheet .poster"); if (box && run === posterRun) box.innerHTML = `<p class="muted">Aperçu impossible : ${esc(e.message || "image")}</p>`; }
+}
 async function posterSheet(key) {
-  const run = ++posterRun; posterFiles ||= await gh("/contents/football/posters").then((l) => l.map((x) => x.name.replace(/\.webp$/, ""))).catch(() => null); if (run !== posterRun) return;
-  const poses = (id) => { const l = (posterFiles || []).filter((n) => n.startsWith(id + "-action") && /^\d*$/.test(n.slice(id.length + 7))).map((n) => n.slice(id.length + 1)).sort(); return l.length ? l : ["action"]; };
-  const P = await import("./posters.js"), m = V.matches.find((x) => x.key === key), now = P.posterChoice(V, m, { poses }), here = new URL(".", location.href).href.split("#")[0];
-  const sent = Object.entries(WA).find(([box, s]) => s?.games?.[key]?.invite && box === (DB.settings.wa_live ? "live" : "test")), auto = !m.poster;
+  const run = ++posterRun; await pictureNames(); if (run !== posterRun) return;
+  const P = await import("./posters.js"), m = V.matches.find((x) => x.key === key), now = P.posterChoice(V, m, { poses: posesOf });
+  const sent = isSent(key, "invite"), auto = !m.poster;
   posterNow = { star: now.star.id, pose: now.pose, mate: now.mate.id, pose2: now.pose2 };
   const names = [...V.players].sort(byName), who = (n, field, p, pf, pose) => `<div class="f"><label for="p${field}">Joueur ${n}</label><select id="p${field}" data-star="${esc(key)}" data-field="${field}">${names.map((x) => `<option value="${esc(x.id)}" ${x.id === p.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
-      ${now.layout === 1 ? "" : `<div class="seg" role="group" aria-label="Action de ${esc(p.name)}">${poses(p.id).map((x, i) => `<button data-pose="${esc(key)}|${pf}|${x}" aria-pressed="${x === pose}" aria-label="Action ${i + 1}">${i + 1}</button>`).join("")}</div>`}</div>`;
+      ${now.layout === 1 ? "" : `<div class="seg" role="group" aria-label="Action de ${esc(p.name)}">${posesOf(p.id).map((x, i) => `<button data-pose="${esc(key)}|${pf}|${x}" aria-pressed="${x === pose}" aria-label="Action ${i + 1}">${i + 1}</button>`).join("")}</div>`}</div>`;
   sheet("Affiche du match", `<div class="poster"><p class="muted">Préparation de l'affiche…</p></div>
     <div class="f"><span>Modèle</span><div class="seg">${P.LAYOUTS.map((l, i) => `<button data-pl="${esc(key)}|${i}" aria-pressed="${now.layout === i}">${l}</button>`).join("")}</div></div>
     <div class="fields">${who(1, "star", now.star, "pose", now.pose)}${who(2, "mate", now.mate, "pose2", now.pose2)}</div>
     ${now.layout === 1 ? `<p class="small muted">Le troisième visage est choisi automatiquement.</p>` : `<p class="small muted">1, 2, 3 : les actions de chaque joueur. Les deux joueurs se placent d'eux-mêmes face à face.</p>`}
     ${auto ? `<p class="small muted">Choix automatique : chaque match change de modèle, de joueurs et d'actions.</p>` : `<button class="link" data-act="poster-auto" data-key="${esc(key)}">Revenir au choix automatique</button>`}
     <p class="small muted">${sent ? "Cette affiche est déjà partie : un changement ne la renverra pas." : `Envoi prévu 5 jours avant le match, à 18h${DB.settings.wa_live ? "" : " (test, au robot seulement)"}.`}</p>`);
-  try {
-    const used = new Set(), a = { poses, img: (id, pose) => { used.add(`${id}-${pose}`); return `@@${id}-${pose}@@`; }, logo: here + "logo-512.png", font: (f) => `${here}fonts/${f}` };
-    let html = P.matchPoster(V, m, a); for (const n of used) html = html.replaceAll(`@@${n}@@`, await drawing(n));
-    const box = document.querySelector("#sheet .poster"); if (!box || run !== posterRun) return;                   // closed or changed meanwhile
-    const f = document.createElement("iframe"); f.title = "Aperçu de l'affiche"; f.srcdoc = html; f.style.transform = `scale(${box.clientWidth / 1080})`; box.replaceChildren(f);
-  } catch (e) { const box = document.querySelector("#sheet .poster"); if (box && run === posterRun) box.innerHTML = `<p class="muted">Aperçu impossible : ${esc(e.message)}</p>`; }
+  await showPoster(run, (a) => P.matchPoster(V, m, a));
+}
+/* the victory poster: two or three players and their celebrations */
+let cheerNow = [];
+async function cheerSheet(key) {
+  const run = ++posterRun; await pictureNames(); const P = await import("./posters.js"), m = V.matches.find((x) => x.key === key), rank = m.type === "champ" ? V.table.find((t) => t.us) : null;
+  let now; try { now = (await withShapes((a) => P.cheers(V, m, a))).out; } catch (e) { return toast(`Aperçu impossible : ${e.message || "image"}`); } if (run !== posterRun) return;
+  cheerNow = now.map(([p, pose]) => ({ id: p.id, pose })); const here = V.players.filter((p) => m.presence.yes.includes(p.id) || cheerNow.some((c) => c.id === p.id)), names = [...(m.presence.yes.length ? here : V.players)].sort(byName), auto = !m.cheer;
+  const slot = (k) => { const c = cheerNow[k]; return `<div class="f"><label for="ch${k}">Joueur ${k + 1}${k === 0 && cheerNow.length > 2 ? " (au centre)" : ""}</label><select id="ch${k}" data-cheerer="${esc(key)}" data-slot="${k}">${k === 2 ? `<option value="">Aucun</option>` : ""}${names.map((x) => `<option value="${esc(x.id)}" ${x.id === c?.id ? "selected" : ""}>${esc(x.name)}</option>`).join("")}</select>
+      ${c ? `<div class="seg" role="group" aria-label="Célébration de ${esc(V.names[c.id])}">${posesOf(c.id, "celebrate").map((x, i) => `<button data-cheer="${esc(key)}|${k}|${x}" aria-pressed="${x === c.pose}" aria-label="Célébration ${i + 1}">${i + 1}</button>`).join("")}</div>` : ""}</div>`; };
+  const goals = Object.values(m.stats || {}).reduce((x, s) => x + (s.g || 0), 0), old = !isSent(key, "invite") || Date.now() - kickoffMs(m.date, m.time) > 5 * 864e5;      // same rule as the robot (plan.mjs)
+  sheet("Affiche de la victoire", `<div class="poster"><p class="muted">Préparation de l'affiche…</p></div>
+    <div class="fields">${slot(0)}${slot(1)}${slot(2)}</div>
+    <p class="small muted">1, 2 : les célébrations de chaque joueur. Choisis deux ou trois joueurs.</p>
+    ${auto ? `<p class="small muted">Choix automatique : les buteurs d'abord, et une célébration différente d'une victoire à l'autre.</p>` : `<button class="link" data-act="cheer-auto" data-key="${esc(key)}">Revenir au choix automatique</button>`}
+    <p class="small muted">${isSent(key, "result") ? "Cette affiche est déjà partie : un changement ne la renverra pas." : old ? "Aperçu seulement : le robot n'enverra pas l'affiche de ce match (match ancien ou jamais annoncé)." : `Envoi au prochain passage du robot (toutes les 2 heures, de 8h à 22h)${goals === m.gf || m.ff ? "" : ", une fois tous les buteurs saisis ou 12 heures après le score"}.`}</p>`);
+  await showPoster(run, (a) => P.resultPoster(V, m, a, { rank }));
+}
+function chooseCheer(key, list) {
+  const g = game(key), top = $("#sheet").scrollTop; if (list) g.cheer = list; else delete g.cheer;
+  save("Affiche de la victoire", true, 1500); cheerSheet(key).then(() => { $("#sheet").scrollTop = top; });
 }
 function choosePoster(key, change) {
   const g = game(key), top = $("#sheet").scrollTop; g.poster = change ? { ...(g.poster || {}), ...change } : undefined;
@@ -504,7 +535,7 @@ function gameSheet(key) {
       : m.jersey ? `<div class="kitline"><span class="kt ${m.jersey}">${jersey("", m.jersey)}</span>${esc(JERSEY[m.jersey])}, short bleu</div>` : ""}
     ${m.lineup ? `<div class="h"><h2>Composition</h2><span class="muted">${m.lineup.formation}${m.lineup.shown || m.res ? "" : ", brouillon"}</span></div>${pitch(m)}${bench(m)}` : ""}
     ${DB && P.yes.length ? `<button class="btn gold" data-lineup="${esc(key)}">${m.lineup ? "Modifier la composition" : "Faire la composition"}</button>` : ""}
-    ${DB && !m.res ? `<button class="btn" data-act="poster" data-key="${esc(key)}">Voir et choisir l'affiche</button>` : ""}
+    ${DB && !m.res ? `<button class="btn" data-act="poster" data-key="${esc(key)}">Voir et choisir l'affiche</button>` : DB && m.res === "V" ? `<button class="btn" data-act="cheer" data-key="${esc(key)}">Voir et choisir l'affiche de la victoire</button>` : ""}
     ${group("Présents", P.yes, "ok")}${m.waiting.length ? group("Liste d'attente", m.waiting, "wait") + `<p class="small muted">${SQUAD} joueurs maximum par match : les premiers à répondre jouent.</p>` : ""}${group("Peut-être", P.maybe, "")}${group("Absents", P.no, "no")}${m.res && !P.yes.length && !DB ? "" : group(m.res ? "Présence non saisie" : "Sans réponse", none, "wait")}
     ${DB ? `<p class="small muted">Touche un nom pour changer sa réponse : présent, absent, sans réponse.</p><button class="btn" data-act="${m.own ? "edit-friendly" : "edit-game"}" data-key="${esc(key)}">${m.own ? "Modifier le match ou le score" : daysTo(m.date) <= 0 ? "Saisir le score, modifier l'heure ou la note" : "Modifier l'heure, le rendez-vous, le lieu ou la note"}</button>` : ""}`);
 }
@@ -686,6 +717,8 @@ const ACT = {
   "add-friendly": () => editFriendly(null),
   "edit-friendly": (b) => editFriendly(b.dataset.key),
   poster: (b) => posterSheet(b.dataset.key),
+  cheer: (b) => cheerSheet(b.dataset.key),
+  "cheer-auto": (b) => chooseCheer(b.dataset.key, null),
   "poster-auto": (b) => choosePoster(b.dataset.key, null),
   "line-auto": () => lineupAuto(),
   "line-clear": () => { const l = lineDb(); l.spots = []; pick = anchor = null; lineSaved("Composition vidée"); },
@@ -714,7 +747,7 @@ const game = (key) => ((DB.games ||= {})[key] ||= {});
 
 document.addEventListener("click", (e) => {
   if (e.target.id === "scrim") return closeSheet();
-  const b = e.target.closest("[data-page],[data-mt],[data-game],[data-player],[data-act],[data-fee],[data-lic],[data-pres],[data-jersey],[data-item],[data-cost],[data-venue],[data-link],[data-renew],[data-as],[data-revive],[data-team],[data-tour],[data-cal],[data-mo],[data-round],[data-st],[data-step],[data-zone],[data-spot],[data-lineup],[data-size],[data-form],[data-ls],[data-lp],[data-lj],[data-did],[data-pl],[data-pose]");
+  const b = e.target.closest("[data-page],[data-mt],[data-game],[data-player],[data-act],[data-fee],[data-lic],[data-pres],[data-jersey],[data-item],[data-cost],[data-venue],[data-link],[data-renew],[data-as],[data-revive],[data-team],[data-tour],[data-cal],[data-mo],[data-round],[data-st],[data-step],[data-zone],[data-spot],[data-lineup],[data-size],[data-form],[data-ls],[data-lp],[data-lj],[data-did],[data-pl],[data-pose],[data-cheer]");
   if (!b) return;
   const d = b.dataset;
   if (d.mt) matchTab = d.mt;
@@ -747,6 +780,7 @@ document.addEventListener("click", (e) => {
     save(`Présence ${nm(id)}`, true); return gameSheet(key);
   }
   if (d.jersey !== undefined) { const [key, j] = d.jersey.split("|"); game(key).jersey = j || null; save("Couleur du maillot", true); return gameSheet(key); }
+  if (d.cheer) { const [key, k, pose] = d.cheer.split("|"); return chooseCheer(key, cheerNow.map((c, i) => (i === +k ? { ...c, pose } : c))); }
   if (d.pose) { const [key, field, pose] = d.pose.split("|"); return choosePoster(key, { ...posterNow, [field]: pose }); }
   if (d.pl) { const [key, l] = d.pl.split("|"); return choosePoster(key, { layout: +l }); }
   if (d.did) { const [x, id] = d.did.split("|"), i = tourDb().items[+x], l = (i.done_by ||= []); i.done_by = l.includes(id) ? l.filter((y) => y !== id) : [...l, id]; return save(`${tourDb().name}, ${i.label} : ${nm(id)}`, true); }
@@ -762,6 +796,11 @@ document.addEventListener("click", (e) => {
   }
 });
 document.addEventListener("change", (e) => {
+  if (e.target.dataset?.cheerer && DB) {                 // someone already on the poster: the two swap places
+    const k = +e.target.dataset.slot, id = e.target.value, l = cheerNow.map((c) => ({ ...c })), other = l.findIndex((c) => c.id === id);
+    if (!id) l.splice(k, 1); else if (other >= 0 && l[k]) [l[k], l[other]] = [l[other], l[k]]; else if (other < 0) l[k] = { id, pose: "celebrate" };
+    return chooseCheer(e.target.dataset.cheerer, l);
+  }
   if (e.target.dataset?.star && DB) { const f = e.target.dataset.field; return choosePoster(e.target.dataset.star, { ...posterNow, [f]: e.target.value, [f === "star" ? "pose" : "pose2"]: undefined }); }
   const id = e.target.dataset?.who, p = id && e.target.value && DB?.players.find((x) => x.id === e.target.value); if (!p) return;
   p.wa = [...new Set([...(p.wa || []), id])]; save(`Votes WhatsApp de ${displayName(p)}`);

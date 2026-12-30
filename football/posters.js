@@ -100,13 +100,25 @@ export function lineupPoster(V, m, a, spots) {
 const KEEP_RIGHT = ["elias-celebrate2", "ziad-celebrate2"];          // on the left, the club badge would hide the face or the hands (worst first)
 const UPSIDE_DOWN = ["mouty-celebrate2"];                     // the face is at the bottom: show the whole figure above the headline
 // two celebrations per player, taking turns from one victory to the next (other: the one NOT on this game's victory poster)
-const celebration = (V, m, p, a, other = false) => { const win = V.matches.filter((x) => x.res === "V").findIndex((x) => x.key === m.key), second = (win + V.players.indexOf(p) + (other ? 1 : 0)) % 2; return second && a.has?.(p.id, "celebrate2") ? "celebrate2" : "celebrate"; };
+const celebration = (V, m, p, a, other = false) => { const mine = m.cheer?.find((c) => c.id === p.id)?.pose; if (mine) return !other ? mine : (a.poses?.(p.id, "celebrate") || [mine]).find((x) => x !== mine) || mine; const win = V.matches.filter((x) => x.res === "V").findIndex((x) => x.key === m.key), second = (win + V.players.indexOf(p) + (other ? 1 : 0)) % 2; return second && a.has?.(p.id, "celebrate2") ? "celebrate2" : "celebrate"; };
 // man of the match: the hero pose, or a celebration too when we won
 const starPose = (V, m, p, a) => (m.res === "V" && rng(`${m.key}${p.id}star`)() < 0.5 ? celebration(V, m, p, a, true) : "hero");
 const scorers = (V, m, k) => Object.entries(m.stats || {}).filter(([, s]) => s[k]).sort((x, y) => y[1][k] - x[1][k]).map(([id, s]) => `${V.names[id]}${s[k] > 1 ? ` ×${s[k]}` : ""}`).join(", ");
+// the scorers first, then players who were there
+const ranked = (V, m, r) => {
+  const here = m.presence.yes.map((id) => V.players.find((p) => p.id === id)).filter(Boolean), list = here.length ? here : V.players;
+  const best = Object.entries(m.stats || {}).sort((x, y) => (y[1].g || 0) * 3 + (y[1].a || 0) - (x[1].g || 0) * 3 - (x[1].a || 0)).map(([id]) => list.find((p) => p.id === id)).filter(Boolean), rest = list.filter((p) => !best.includes(p)).map((p) => [r(), p]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
+  return [...best, ...rest].slice(0, 3);
+};
+// Victory: two or three players, the most important first (in the middle when there are three). [[player, celebration]...]
+export function cheers(V, m, a, who = ranked(V, m, rng(m.key + "result"))) {
+  const mine = (m.cheer || []).map((c) => [V.players.find((p) => p.id === c.id), a.poses?.(c.id, "celebrate").includes(c.pose) === false ? "celebrate" : c.pose]).filter((x) => x[0]);
+  if (mine.length > 1) return mine.slice(0, 3);
+  const l = who.map((p) => [p, celebration(V, m, p, a)]);
+  return l.length > 2 && l.reduce((x, [p, c]) => x + a.ratio(p.id, c), 0) < 1.62 ? l : l.slice(0, 2);      // wide gestures need room: two panels
+}
 export function resultPoster(V, m, a, { rank = null } = {}) {
-  const r = rng(m.key + "result"), here = m.presence.yes.map((id) => V.players.find((p) => p.id === id)).filter(Boolean), list = here.length ? here : V.players;
-  const best = Object.entries(m.stats || {}).sort((x, y) => (y[1].g || 0) * 3 + (y[1].a || 0) - (x[1].g || 0) * 3 - (x[1].a || 0)).map(([id]) => list.find((p) => p.id === id)).filter(Boolean), rest = list.filter((p) => !best.includes(p)).map((p) => [r(), p]).sort((x, y) => x[0] - y[0]).map((x) => x[1]), who = [...best, ...rest].slice(0, 3);
+  const r = rng(m.key + "result"), who = ranked(V, m, r);
   const gap = Math.abs(m.gf - m.ga), goals = scorers(V, m, "g"), assists = scorers(V, m, "a"), next = V.matches.find((x) => !x.res && x.date > m.date);
   const teams = m.home ? [V.team, m.gf, m.ga, m.opp] : [m.opp, m.ga, m.gf, V.team], us = (t) => (t === V.team ? "#fff" : "#c3cdf0");
   const foot = (bg) => `<div class="abs" style="left:0;right:0;bottom:0;height:392px;background:${bg};clip-path:polygon(0 40px,100% 0,100% 100%,0 100%)"></div>
@@ -115,8 +127,8 @@ export function resultPoster(V, m, a, { rank = null } = {}) {
   const im = (p, pose, st) => `<img class="p" src="${a.img(p.id, pose)}" style="${st}">`, badge = `<img class="badge" src="${a.logo}" style="left:40px;top:36px">`;
   if (m.res === "V") {                                   // two or three panels, one celebration each, in the club blue, yellow and grey (no light blue: the user does not want it)
     const word = gap >= 4 ? pick(["Quelle démo !", "Festival !", "Carton plein !"], r) : gap === 1 ? pick(["À l'arraché !", "Ça passe !"], r) : pick(["Victoire !", "On l'a fait !"], r);
-    const cel = (p) => celebration(V, m, p, a), flip = (p) => UPSIDE_DOWN.includes(`${p.id}-${cel(p)}`);
-    const size = (p) => a.ratio(p.id, cel(p)), trio = who.length > 2 && who.reduce((x, p) => x + size(p), 0) < 1.62, on = trio ? [who[1], who[0], who[2]] : who.slice(0, 2);      // wide gestures need room: two panels
+    const cast = cheers(V, m, a, who), pose = new Map(cast), cel = (p) => pose.get(p), flip = (p) => UPSIDE_DOWN.includes(`${p.id}-${cel(p)}`);
+    const size = (p) => a.ratio(p.id, cel(p)), trio = cast.length > 2, on = trio ? [cast[1][0], cast[0][0], cast[2][0]] : cast.map((x) => x[0]);
     const bad = (p) => { const i = KEEP_RIGHT.indexOf(`${p.id}-${cel(p)}`); return i < 0 ? 9 : i; }, z = on.length - 1; if (bad(on[0]) < bad(on[z])) [on[0], on[z]] = [on[z], on[0]];
     const Y = "#ffb21c", B = "#1b2fe8", G = "#6a748f", tint = trio ? pick([[B, Y, G], [G, Y, B], [Y, B, G], [G, B, Y]], r) : pick([[Y, B], [B, Y], [G, Y], [Y, G]], r), share = on.map((p) => Math.min(0.72, Math.max(0.46, size(p)))), all = share.reduce((x, y) => x + y, 0), X = [0]; share.forEach((s, k) => X.push(X[k] + (1080 * s) / all));
     const edge = (k) => (k === 0 ? [-60, -60] : k === on.length ? [1140, 1140] : [X[k] + 42, X[k] - 42]), H = 705;

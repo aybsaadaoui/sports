@@ -157,7 +157,7 @@ export function buildView(db, league, { drafts = false, wa = null } = {}) {     
     pres.yes = squad;
     return { squad, waiting, lineup: line && (line.shown || drafts || played || Date.now() > kick) ? line : null, key: m.key, type: m.type, comp: m.comp, round: m.round, own: !!m.own, date: m.date, time, rdv: g.rdv || (time ? minus(time, +S.rdv || 0) : null), home,
       opp: home ? m.away : m.home, opp_id: home ? m.aid : m.hid, gf, ga, res: played ? (gf > ga ? "V" : gf < ga ? "D" : "N") : null, ff: !!m.ff,
-      venue: g.venue || m.vid, pitch: g.venue ? "" : m.pitch, note: g.note || "", fsgt_note: m.note, jersey: g.jersey || null, poster: g.poster || null, presence: pres, when, stats: g.stats || {}, motm: (played && motm[m.key]) || null };
+      venue: g.venue || m.vid, pitch: g.venue ? "" : m.pitch, note: g.note || "", fsgt_note: m.note, jersey: g.jersey || null, poster: g.poster || null, cheer: g.cheer || null, presence: pres, when, stats: g.stats || {}, motm: (played && motm[m.key]) || null };
   });
 
   // last 5 championship results of every team, oldest first
