@@ -39,7 +39,7 @@ function jersey(num, kind = "home") {
   const id = "j" + ++uid, body = "M31 9 8 21l8 23 11-5v54h46V39l11 5 8-23L69 9c-6 9-32 9-38 0Z";
   return `<svg viewBox="0 0 100 100" aria-hidden="true"><clipPath id="${id}"><path d="${body}"/></clipPath><g clip-path="url(#${id})">
     <path d="M0 0h100v100H0z" fill="${c[0]}"/><path d="M24 0h20l11 47-31-12zM52 60l26 11v26H72z" fill="${c[1]}"/>
-    ${kind === "away" ? `<path d="M31 9c6 9 32 9 38 0M6 15.200 18 49.800M94 15.200 82 49.800" fill="none" stroke="${c[3]}" stroke-width="11"/>` : ""}</g>
+    ${kind === "away" ? `<path d="M31 9c6 9 32 9 38 0M6 15.200 18 49.800M94 15.200 82 49.800" fill="none" stroke="${c[3]}" stroke-width="5.500"/>` : ""}</g>
     <text x="50" y="68" text-anchor="middle" font-family="Saira Extra Condensed,Arial Narrow,sans-serif" font-weight="800" font-size="42" fill="${c[2]}">${esc(num ?? "")}</text>${kind === "tbd" ? `<path d="${body}" fill="none" stroke="#fff" stroke-width="5" stroke-dasharray="9 6"/>` : ""}</svg>`;
 }
 /* portraits: encrypted files, opened on this phone; the jersey shows until then, or if there is none */
