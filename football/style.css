@@ -283,3 +283,6 @@ table.kit td:nth-child(3),table.kit th:nth-child(3){text-align:left}
 .fd-row{display:grid;grid-template-columns:46px minmax(0,1fr) 98px 34px;gap:6px;align-items:center}.fd-row button{border:0;background:none;color:var(--loss);font-size:24px;min-height:42px;padding:0}.fd-top{font-size:13px;color:var(--muted);font-weight:600}
 .fd-score{display:grid;grid-template-columns:1fr 1fr;gap:12px}.fd-side{display:grid;gap:12px}.fd-side+.fd-side{border-top:1px solid var(--line);padding-top:14px}
 .fd-sign{display:block;width:100%;height:150px;background:#fff;border-radius:10px;touch-action:none;cursor:crosshair;margin-top:6px}
+
+/* a team's page: one column on phones (results, then next games); on a computer the next games stay under the contacts */
+@media (max-width:899px){.teamcol{display:contents}.teamcol>*{min-width:0}.nextup{order:1}}
