@@ -191,6 +191,7 @@ export function buildView(db, league, { drafts = false, wa = null } = {}) {     
 
   return { v: 2, updated: league.fetched_at, team: S.team, season, fee: S.fee, payee: S.payee || "", division: league.title || "", source: league.source || "",
     players, names: Object.fromEntries(db.players.map((p) => [p.id, displayName(p)])), matches, table, venues, tournaments,
+    contacts: Object.fromEntries(Object.entries(league.colours || {}).filter(([, c]) => c.contacts?.length).map(([id, c]) => [id, c.contacts])),
     all: all.map(({ key, vid, own, ...m }) => m) };
 }
 

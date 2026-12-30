@@ -423,6 +423,11 @@ function lineupAuto() {
   return lineSaved("Composition");
 }
 
+// The club's two contacts, from its FSGT page; a tap on a number calls it.
+function contactsCard() {
+  const l = V.contacts?.[teamId] || [];
+  return `<section class="card flush contacts">${head("Contacts")}${l.map((c) => `<div class="row two"><span class="t">${esc(c.name)}</span><span class="tels">${c.tels.map((n) => `<a class="num" href="tel:${esc(n.replace(/[^\d+]/g, ""))}" aria-label="Appeler ${esc(c.name)} au ${esc(n)}">${esc(n)}</a>`).join("") || `<span class="muted">Pas de numéro</span>`}</span></div>`).join("") || `<p class="empty">Aucun contact connu pour ce club.</p>`}</section>`;
+}
 function pageTeam() {
   const t = V.table.find((x) => x.id === teamId), games = V.all.filter((m) => m.hid === teamId || m.aid === teamId);
   const name = t?.team || (games[0] ? (games[0].hid === teamId ? games[0].home : games[0].away) : "Équipe");
@@ -432,7 +437,8 @@ function pageTeam() {
   const duel = teamId === "us" ? [] : V.matches.filter((m) => m.opp_id === teamId);
   return `<div class="span"><button class="link" data-act="back">‹ Retour</button><h1 class="title">${esc(name)}</h1>${t ? `<div class="facts"><span>${t.rank}<sup>e</sup> avec ${t.pts} points</span>${form(t.form)}</div>` : `<p class="muted">Équipe hors de notre championnat</p>`}</div>
     <div class="stack">${teamId === "us" ? "" : `<section class="card flush">${head("Nos confrontations", duel.some((m) => m.res) ? `<span class="muted">${esc(record(duel))}</span>` : "")}<div class="rows">${duel.map(matchRow).join("") || `<p class="empty">Aucun match contre eux cette saison.</p>`}</div></section>`}
-    <section class="card flush">${head(teamId === "us" ? "Nos chiffres" : "Leurs chiffres")}${line("Matchs joués", mine.length)}${line("Bilan", record(mine))}${line("Buts marqués par match", avg("gf"))}${line("Buts encaissés par match", avg("ga"))}${line("À domicile", record(mine.filter((m) => m.home)))}${line("À l'extérieur", record(mine.filter((m) => !m.home)))}</section></div>
+    <section class="card flush">${head(teamId === "us" ? "Nos chiffres" : "Leurs chiffres")}${line("Matchs joués", mine.length)}${line("Bilan", record(mine))}${line("Buts marqués par match", avg("gf"))}${line("Buts encaissés par match", avg("ga"))}${line("À domicile", record(mine.filter((m) => m.home)))}${line("À l'extérieur", record(mine.filter((m) => !m.home)))}</section>
+    ${teamId === "us" ? "" : contactsCard()}</div>
     ${[[teamId === "us" ? "Nos résultats" : "Leurs résultats", games.filter((m) => m.hg !== null).reverse()], [teamId === "us" ? "Nos prochains matchs" : "Leurs prochains matchs", games.filter((m) => m.hg === null && daysTo(m.date) >= 0)]].filter(([, l]) => l.length).map(([title, l]) => `<section class="card flush">${head(title)}<div class="rows">${l.map((m) => `<div class="tg"><span class="small muted"><i class="dot ${m.type}"></i>${esc(shortDay(m.date))}, ${esc(compLabel(m))}</span>${gameLine(m, false, teamId)}</div>`).join("")}</div></section>`).join("")}`;
 }
 function feesCard(short) {
