@@ -333,10 +333,10 @@ function statsView() {
   if (!done.length) return bar + `<p class="card span">Pas encore de match joué.</p>`;
   const rows = V.players.map((p) => ({ p, m: played(p.id, done).length, g: total(p.id, done, "g"), a: total(p.id, done, "a") })).sort((x, y) => y.g - x.g || y.a - x.a || y.m - x.m || byName(x.p, y.p));
   const any = rows.some((r) => r.m || r.g || r.a), voted = done.some((m) => m.motm);
-  return bar + `<section class="card flush">${head("Joueurs")}${any ? `<div class="tablewrap"><table><thead><tr><th></th><th>Joueur</th><th>Matchs</th><th>Buts</th><th>Passes</th>${voted ? `<th aria-label="Homme du match" title="Homme du match">⭐</th>` : ""}</tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.p.id === me ? "us" : ""}"><td>${i + 1}</td><td>${esc(r.p.name)}</td><td>${r.m}</td><td class="pts">${r.g}</td><td>${r.a}</td>${voted ? `<td>${stars(r.p.id, done)}</td>` : ""}</tr>`).join("")}</tbody></table></div>`
+  return bar + `<div class="stack">${["all", "champ"].includes(statType) ? divisionCard(V.team, true) : ""}${ourFigures(done)}</div>
+    <div class="stack"><section class="card flush">${head("Joueurs")}${any ? `<div class="tablewrap"><table><thead><tr><th></th><th>Joueur</th><th>Matchs</th><th>Buts</th><th>Passes</th>${voted ? `<th aria-label="Homme du match" title="Homme du match">⭐</th>` : ""}</tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.p.id === me ? "us" : ""}"><td>${i + 1}</td><td>${esc(r.p.name)}</td><td>${r.m}</td><td class="pts">${r.g}</td><td>${r.a}</td>${voted ? `<td>${stars(r.p.id, done)}</td>` : ""}</tr>`).join("")}</tbody></table></div>`
       : `<p class="empty">Buts, passes et présences apparaissent ici dès qu'ils sont saisis après un match.</p>`}</section>
-    ${presenceCards(list)}
-    <div class="stack">${["all", "champ"].includes(statType) ? divisionCard(V.team, true) : ""}${ourFigures(done)}</div>`;
+    ${presenceCards(list)}</div>`;
 }
 /* ---------- poster preview (admin) ---------- */
 const drawn = {};                               // poster pictures already fetched from the private repo
