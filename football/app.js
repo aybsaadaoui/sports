@@ -494,12 +494,12 @@ function pastRow(g) {
 }
 function confrontations(name) {
   const now = V.matches.filter((m) => m.opp_id === teamId), past = (V.past || []).filter((g) => g.club === slug(name)).map((g) => ({ ...g, res: g.gf > g.ga ? "V" : g.gf < g.ga ? "D" : "N" })).sort((a, b) => b.date.localeCompare(a.date));
-  const all = [...now.filter((m) => m.res), ...past], r = tallyOf(all), goals = (k) => onField(all).reduce((a, m) => a + m[k], 0), first = past.at(-1)?.season.slice(0, 4), SHOW = 5;
-  const rows = (l, before) => l.map((g, i) => `${g.season !== (l[i - 1]?.season ?? before) ? `<div class="k-season">Saison ${esc(g.season)}</div>` : ""}${pastRow(g)}`).join("");
+  const all = [...now.filter((m) => m.res), ...past], r = tallyOf(all), goals = (k) => onField(all).reduce((a, m) => a + m[k], 0), first = past.at(-1)?.season.slice(0, 4);
+  const rows = past.map((g, i) => `${g.season !== past[i - 1]?.season ? `<div class="k-season">Saison ${esc(g.season)}</div>` : ""}${pastRow(g)}`).join("");
   return `<section class="card flush">${head("Nos confrontations", all.length ? `<span class="muted">${esc(record(all))}</span>` : "")}
-    ${past.length ? `<div class="k-part k-total"><p><b>${count(all.length)}</b> depuis ${first}</p><span class="k-split">${VND.filter((k) => r[k]).map((k) => `<i class="${k}" style="flex:${r[k]}">${r[k]}${k}</i>`).join("")}</span><p class="small muted">${onField(all).length ? `${goals("gf")} buts marqués, ${goals("ga")} encaissés${all.some((m) => m.ff) ? ", hors forfaits" : ""}` : "Par forfait, sans match joué"}</p></div>` : ""}
-    <div class="rows">${now.length && past.length ? `<div class="k-season">Cette saison</div>` : ""}${now.map(matchRow).join("")}${rows(past.slice(0, SHOW))}${all.length || now.length ? "" : `<p class="empty">Aucun match contre eux.</p>`}</div>
-    ${past.length > SHOW ? `<details class="k-more"><summary>Voir les ${past.length - SHOW} matchs plus anciens</summary><div class="rows">${rows(past.slice(SHOW), past[SHOW - 1].season)}</div></details>` : ""}</section>`;
+    ${all.length ? `<div class="k-part k-total"><p><b>${count(all.length)}</b> ${first ? `depuis ${first}` : "cette saison"}</p><span class="k-split">${VND.filter((k) => r[k]).map((k) => `<i class="${k}" style="flex:${r[k]}">${r[k]}${k}</i>`).join("")}</span><p class="small muted">${onField(all).length ? `${goals("gf")} buts marqués, ${goals("ga")} encaissés${all.some((m) => m.ff) ? ", hors forfaits" : ""}` : "Par forfait, sans match joué"}</p></div>` : ""}
+    ${all.length ? `<details class="k-more"><summary>${now.length + past.length > 1 ? "Voir les matchs" : "Voir le match"}</summary><div class="rows">${now.length && past.length ? `<div class="k-season">Cette saison</div>` : ""}${now.map(matchRow).join("")}${rows}</div></details>`
+      : `<div class="rows">${now.map(matchRow).join("") || `<p class="empty">Aucun match contre eux.</p>`}</div>`}</section>`;
 }
 function pageTeam() {
   const t = V.table.find((x) => x.id === teamId), games = V.all.filter((m) => m.hid === teamId || m.aid === teamId);
