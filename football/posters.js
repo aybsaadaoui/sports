@@ -39,11 +39,11 @@ const fit = (t, size, w, hmax, cls = "") => `<div class="t ${cls}" data-fit="${s
 // Someone new on the poster for each game of the season, and three layouts that take turns
 const turn = (V, m) => V.matches.findIndex((x) => x.key === m.key);
 export function featured(V, m, k = 0) { const l = [...V.players].sort((a, b) => a.id.localeCompare(b.id)); return l[(turn(V, m) * 4 + 2 + k * 5) % l.length]; }
-const infoBand = (V, m) => { const opp = V.table.find((t) => t.id === m.opp_id), v = V.venues[m.venue], past = V.matches.filter((x) => x.opp_id === m.opp_id && x.res).at(-1);
+const infoBand = (V, m) => { const opp = V.table.find((t) => t.id === m.opp_id), v = V.venues[m.venue], past = V.matches.filter((x) => x.opp_id === m.opp_id && x.res).at(-1) || m.before;
   return `<div class="abs" style="left:0;right:0;bottom:0;height:300px;background:#050b24;clip-path:polygon(0 34px,100% 0,100% 100%,0 100%)"></div>
     <div class="abs" style="left:44px;right:44px;bottom:36px;display:grid;gap:16px"><div class="t" style="font-size:92px">${esc(day(m.date, { weekday: "long", day: "numeric", month: "long" }))}</div>
       <div style="display:flex;gap:44px;align-items:baseline"><span><span style="color:#ffb21c">Rendez-vous</span> <b class="t" style="font-size:62px;text-transform:none">${esc(h(m.rdv))}</b></span><span><span style="color:#ffb21c">Coup d'envoi</span> <b class="t" style="font-size:62px;text-transform:none">${esc(h(m.time))}</b></span></div>
-      <div style="display:flex;justify-content:space-between;gap:24px;align-items:center;font-size:30px"><span>${esc(v?.name || m.pitch || "Lieu à confirmer")}</span><span style="white-space:nowrap">${opp ? `Eux : ${opp.rank}<sup style="font-size:.6em">e</sup> ${form(opp.form.slice(-4))}` : past ? `Dernier match : ${past.gf}-${past.ga}` : "Première rencontre"}</span></div></div>`; };
+      <div style="display:flex;justify-content:space-between;gap:24px;align-items:center;font-size:30px"><span>${esc(v?.name || m.pitch || "Lieu à confirmer")}</span><span style="white-space:nowrap">${opp ? `Eux : ${opp.rank}<sup style="font-size:.6em">e</sup> ${form(opp.form.slice(-4))}` : past ? `Dernier match : ${past.gf}-${past.ga}${past.season ? ` (${past.date.slice(0, 4)})` : ""}` : "Première rencontre"}</span></div></div>`; };
 const labels = (m, st) => `<div class="abs" style="${st}"><span class="tag ${m.type}">${esc(short(m))}</span><div style="margin-top:12px;font-size:32px">${esc(compName(m))}</div></div>`;
 
 // What the admin chose for this game, or whose turn it is

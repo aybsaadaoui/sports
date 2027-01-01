@@ -487,6 +487,20 @@ function contactsCard() {
   const l = V.contacts?.[teamId] || [];
   return `<section class="card flush contacts">${head("Contacts")}${l.map((c) => `<div class="row two"><span class="t">${esc(c.name)}</span><span class="tels">${c.tels.map((n) => `<a class="num" href="tel:${esc(n.replace(/[^\d+]/g, ""))}" aria-label="Appeler ${esc(c.name)} au ${esc(n)}">${esc(n)}</a>`).join("") || `<span class="muted">Pas de numéro</span>`}</span></div>`).join("") || `<p class="empty">Aucun contact connu pour ce club.</p>`}</section>`;
 }
+/* our games against a team: this season, then all the past ones */
+function pastRow(g) {
+  return `<div class="row"><div class="day"><b>${D(g.date).getDate()}</b><span>${esc(fmt(g.date, { month: "short" }))}</span></div>
+    <div><div class="t">${esc(g.opp)}</div><div class="s"><i class="dot ${g.type}"></i>${esc(compLabel(g))}, ${g.home ? "domicile" : "extérieur"}${g.ff ? ", forfait" : ""}</div></div><span class="score ${g.res}">${g.gf}-${g.ga}</span></div>`;
+}
+function confrontations(name) {
+  const now = V.matches.filter((m) => m.opp_id === teamId), past = (V.past || []).filter((g) => g.club === slug(name)).map((g) => ({ ...g, res: g.gf > g.ga ? "V" : g.gf < g.ga ? "D" : "N" })).sort((a, b) => b.date.localeCompare(a.date));
+  const all = [...now.filter((m) => m.res), ...past], r = tallyOf(all), goals = (k) => onField(all).reduce((a, m) => a + m[k], 0), first = past.at(-1)?.season.slice(0, 4), SHOW = 5;
+  const rows = (l, before) => l.map((g, i) => `${g.season !== (l[i - 1]?.season ?? before) ? `<div class="k-season">Saison ${esc(g.season)}</div>` : ""}${pastRow(g)}`).join("");
+  return `<section class="card flush">${head("Nos confrontations", all.length ? `<span class="muted">${esc(record(all))}</span>` : "")}
+    ${past.length ? `<div class="k-part k-total"><p><b>${count(all.length)}</b> depuis ${first}</p><span class="k-split">${VND.filter((k) => r[k]).map((k) => `<i class="${k}" style="flex:${r[k]}">${r[k]}${k}</i>`).join("")}</span><p class="small muted">${onField(all).length ? `${goals("gf")} buts marqués, ${goals("ga")} encaissés${all.some((m) => m.ff) ? ", hors forfaits" : ""}` : "Par forfait, sans match joué"}</p></div>` : ""}
+    <div class="rows">${now.length && past.length ? `<div class="k-season">Cette saison</div>` : ""}${now.map(matchRow).join("")}${rows(past.slice(0, SHOW))}${all.length || now.length ? "" : `<p class="empty">Aucun match contre eux.</p>`}</div>
+    ${past.length > SHOW ? `<details class="k-more"><summary>Voir les ${past.length - SHOW} matchs plus anciens</summary><div class="rows">${rows(past.slice(SHOW), past[SHOW - 1].season)}</div></details>` : ""}</section>`;
+}
 function pageTeam() {
   const t = V.table.find((x) => x.id === teamId), games = V.all.filter((m) => m.hid === teamId || m.aid === teamId);
   const name = t?.team || (games[0] ? (games[0].hid === teamId ? games[0].home : games[0].away) : "Équipe");
@@ -496,7 +510,7 @@ function pageTeam() {
   const division = divisionCard(name, teamId === "us"), ours = V.matches.filter((m) => m.res && m.type !== "amical"), known = !!t || duel.length > 0;      // known: we read their whole calendar
   const theirs = `<section class="card flush">${head("Leurs chiffres")}${mine.length ? `${ringOf(mine, `<b>${mine.length}</b><span>match${mine.length > 1 ? "s" : ""}</span>`)}${gameChart(mine)}` : `<p class="empty">Pas encore de match joué.</p>`}${known ? "" : `<p class="small muted foot">Seulement leurs matchs contre les équipes que nous suivons.</p>`}</section>${known && mine.length && ours.length ? faceOff(name, mine, ours) : ""}`;
   return `<div class="span"><button class="link" data-act="back">‹ Retour</button><h1 class="title">${esc(name)}</h1>${division ? "" : `<p class="muted">Équipe hors de notre championnat</p>`}</div>
-    <div class="stack teamcol">${division}${teamId === "us" ? "" : `<section class="card flush">${head("Nos confrontations", duel.some((m) => m.res) ? `<span class="muted">${esc(record(duel))}</span>` : "")}<div class="rows">${duel.map(matchRow).join("") || `<p class="empty">Aucun match contre eux cette saison.</p>`}</div></section>`}
+    <div class="stack teamcol">${division}${teamId === "us" ? "" : confrontations(name)}
     ${teamId === "us" ? ourFigures(V.matches.filter((m) => m.res)) : theirs}
     ${teamId === "us" ? "" : contactsCard()}
     ${list(teamId === "us" ? "Nos prochains matchs" : "Leurs prochains matchs", games.filter((m) => m.hg === null && daysTo(m.date) >= 0), "nextup")}</div>

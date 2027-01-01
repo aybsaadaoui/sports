@@ -170,6 +170,9 @@ export function buildView(db, league, { drafts = false, wa = null } = {}) {     
   }
   all.sort((a, b) => String(a.date).localeCompare(String(b.date)));
 
+  // our games of the past seasons, and the last one against each club
+  const pastOnes = (league.history || []).filter((g) => !season || g.season < season), met = {};
+  for (const g of pastOnes) if (!(met[g.club]?.date > g.date)) met[g.club] = { date: g.date, season: g.season, gf: g.gf, ga: g.ga };
   const matches = all.filter((m) => m.hid === "us" || m.aid === "us").map((m) => {
     const home = m.hid === "us", g = db.games[m.key] || {}, hand = m.hg === null && g.score, played = m.hg !== null || !!hand;      // hand: score typed in before FSGT publishes it
     const gf = hand ? g.score.gf : played ? (home ? m.hg : m.ag) : null, ga = hand ? g.score.ga : played ? (home ? m.ag : m.hg) : null;
@@ -180,7 +183,7 @@ export function buildView(db, league, { drafts = false, wa = null } = {}) {     
     const { squad, waiting } = squadOf(g, ids), line = lineupOf(g, squad);
     pres.yes = squad;
     return { no: league.cup_no?.[`${m.hid === "us" ? league.us : m.hid}-${m.aid === "us" ? league.us : m.aid}`] ?? null, squad, waiting, lineup: line && (line.shown || drafts || played || Date.now() > kick) ? line : null, key: m.key, type: m.type, comp: m.comp, round: m.round, own: !!m.own, date: m.date, time, rdv: g.rdv || (time ? minus(time, +S.rdv || 0) : null), home,
-      opp: home ? m.away : m.home, opp_id: home ? m.aid : m.hid, gf, ga, res: played ? (gf > ga ? "V" : gf < ga ? "D" : "N") : null, ff: !!m.ff,
+      opp: home ? m.away : m.home, before: met[slug(home ? m.away : m.home)] || null, opp_id: home ? m.aid : m.hid, gf, ga, res: played ? (gf > ga ? "V" : gf < ga ? "D" : "N") : null, ff: !!m.ff,
       venue: g.venue || m.vid, pitch: g.venue ? "" : m.pitch, note: g.note || "", fsgt_note: m.note, jersey: g.jersey || null, poster: g.poster || null, cheer: g.cheer || null, opp_colours: league.colours?.[home ? m.aid : m.hid]?.text || "", presence: pres, when, stats: g.stats || {}, motm: (played && motm[m.key]) || null };
   });
 
@@ -203,7 +206,7 @@ export function buildView(db, league, { drafts = false, wa = null } = {}) {     
   return { v: 2, updated: league.fetched_at, team: S.team, season, fee: S.fee, payee: S.payee || "", division: league.title || "", source: league.source || "",
     players, names: Object.fromEntries(db.players.map((p) => [p.id, displayName(p)])), matches, table, venues, tournaments,
     contacts: Object.fromEntries(Object.entries(league.colours || {}).filter(([, c]) => c.contacts?.length).map(([id, c]) => [id, c.contacts])),
-    divisions: league.divisions || [],
+    divisions: league.divisions || [], past: pastOnes,
     all: all.map(({ key, vid, own, ...m }) => m) };
 }
 
