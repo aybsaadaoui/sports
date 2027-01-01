@@ -27,7 +27,7 @@ const notPast = (date, s) => !date || date >= (seasonDates(s)?.[0] || "");      
 export const leagueSeason = (l) => l?.season || FIRST;
 export const seasonKey = (s, key) => (!s || s === FIRST ? key : `${s}:${key}`);
 // FSGT data of another season than the one in the settings: keep only the stadiums and the clubs' details
-export const leagueFor = (l, s) => (!s || leagueSeason(l) === s ? l : { ...l, season: s, title: "", matches: [], others: [], standings: [], cup_no: {} });
+export const leagueFor = (l, s) => (!s || leagueSeason(l) === s ? l : { ...l, season: s, title: "", matches: [], others: [], standings: [], cup_no: {}, divisions: [] });
 
 export function mapLinks(address) {
   const q = encodeURIComponent(address || "");
@@ -203,6 +203,7 @@ export function buildView(db, league, { drafts = false, wa = null } = {}) {     
   return { v: 2, updated: league.fetched_at, team: S.team, season, fee: S.fee, payee: S.payee || "", division: league.title || "", source: league.source || "",
     players, names: Object.fromEntries(db.players.map((p) => [p.id, displayName(p)])), matches, table, venues, tournaments,
     contacts: Object.fromEntries(Object.entries(league.colours || {}).filter(([, c]) => c.contacts?.length).map(([id, c]) => [id, c.contacts])),
+    divisions: league.divisions || [],
     all: all.map(({ key, vid, own, ...m }) => m) };
 }
 

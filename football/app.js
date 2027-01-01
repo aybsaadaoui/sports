@@ -268,6 +268,62 @@ function cupsView() {
   return cards.map(({ c, l }) => `<section class="card flush">${head(esc(c), `<span class="muted">${esc(record(l))}</span>`)}<div class="rows">${l.map(matchRow).join("")}</div></section>`).join("")
     + (cards.length ? `<p class="small muted span">Les prochaines coupes apparaissent ici dès que la FSGT publie le calendrier.</p>` : `<p class="card span">Pas de coupe cette saison pour l'instant.</p>`);
 }
+/* ---------- drawn figures: the Stats page and the team pages ---------- */
+const VND = ["V", "N", "D"], WORDS = { V: ["victoire", "victoires"], N: ["nul", "nuls"], D: ["défaite", "défaites"] };
+const tallyOf = (l) => ({ n: l.length, ...Object.fromEntries(VND.map((k) => [k, l.filter((m) => m.res === k).length])) });
+const onField = (l) => l.filter((m) => !m.ff);                // a forfeit is a result, not goals
+const mean = (l, k) => (onField(l).length ? onField(l).reduce((a, m) => a + m[k], 0) / onField(l).length : null);
+const wins = (l) => (l.length ? (100 * tallyOf(l).V) / l.length : null);
+const dec = (x) => (x === null ? "–" : x.toFixed(1).replace(".", ",")), perc = (x) => (x === null ? "–" : `${Math.round(x)}%`);
+function divisionCard(name, us) {
+  const own = V.table.some((t) => slug(t.team) === slug(name));
+  const d = (V.divisions || []).find((x) => x.rows.some((r) => slug(r.team) === slug(name))) || (own ? { name: "", list: [], rows: V.table } : null);
+  if (!d) return "";
+  const r = d.rows.find((x) => slug(x.team) === slug(name)), word = /^groupe/i.test(d.name) ? "groupe" : "division", short = (n) => n.replace(/^(division|groupe)\s+/i, "");
+  return `<section class="card flush">${head(`${us ? "Notre" : "Leur"} ${word}`, d.list.length > 1 ? `<span class="muted">${d.list.length} ${word}s dans le ${esc(d.dept)}</span>` : "")}
+    ${d.list.length > 5 || d.list.length === 1 ? `<div class="k-divs"><span class="on">${esc(d.name)}</span></div>` : d.list.length ? `<div class="k-divs">${d.list.map((n) => `<span class="${n === d.name ? "on" : ""}">${esc(short(n))}</span>`).join("")}</div>` : ""}
+    <div class="k-rank"><p><b>${r.rank}<sup>${r.rank === 1 ? "er" : "e"}</sup></b><span>sur ${d.rows.length} équipes</span></p><p><b>${r.pts}</b><span>points</span></p></div>
+    <div class="k-strip" aria-hidden="true">${d.rows.map((x) => `<i class="${x === r ? "on" : ""}">${x.rank}</i>`).join("")}</div></section>`;
+}
+function ringOf(l, middle) {
+  const t = tallyOf(l), some = VND.filter((k) => t[k]), R = 52, T = 2 * Math.PI * R, gap = some.length > 1 ? 3 : 0; let at = 0;
+  const arcs = some.map((k) => { const len = (t[k] / t.n) * T, c = `<circle class="${k}" cx="65" cy="65" r="${R}" stroke-dasharray="${(len - gap).toFixed(1)} ${(T - len + gap).toFixed(1)}" stroke-dashoffset="${(-at).toFixed(1)}"/>`; at += len; return c; }).join("");
+  return `<div class="k-top"><div class="k-ring"><svg viewBox="0 0 130 130" aria-hidden="true"><g transform="rotate(-90 65 65)">${arcs}</g></svg><p>${middle}</p></div>
+    <div class="k-vnd">${VND.map((k) => `<p><i class="${k}"></i><b>${t[k]}</b><span>${WORDS[k][+(t[k] > 1)]}</span></p>`).join("")}</div></div>`;
+}
+function goalBars(l) {
+  const a = mean(l, "gf"), b = mean(l, "ga"); if (a === null) return "";
+  const line = (t, v, c) => `<div class="k-line"><span>${t}</span><span class="k-goal"><i class="${c}" style="width:${((v / Math.max(a, b, 0.1)) * 80).toFixed(1)}%"></i><b>${dec(v)}</b></span></div>`;
+  return `<div class="k-part"><h3>Buts par match</h3>${line("Marqués", a, "for")}${line("Encaissés", b, "against")}</div>`;
+}
+function placeBars(l) {
+  const line = (t, x) => { const r = tallyOf(x); return r.n ? `<div class="k-line"><span>${t}</span><span class="k-split">${VND.filter((k) => r[k]).map((k) => `<i class="${k}" style="flex:${r[k]}">${r[k]}${k}</i>`).join("")}</span></div>` : ""; };
+  return `<div class="k-part"><h3>Résultats selon le lieu</h3>${line("Domicile", l.filter((m) => m.home))}${line("Extérieur", l.filter((m) => !m.home))}</div>`;
+}
+const LAST = 14;                            // more columns would be too thin on a phone
+function gameChart(all) {
+  const l = all.slice(-LAST), up = Math.max(0, ...onField(l).map((m) => m.gf)), dn = Math.max(0, ...onField(l).map((m) => m.ga)), px = 70 / Math.max(1, up, dn), months = [], kinds = { coupe: "🏆", amical: "🤝" };
+  for (const m of l) { const k = fmt(m.date, { month: "short" }); if (months.at(-1)?.k === k) months.at(-1).n++; else months.push({ k, n: 1 }); }
+  return `<div class="k-part k-games"><h3>Match par match${all.length > LAST ? `, les ${LAST} derniers` : ""}</h3>
+    <p class="k-key"><span><i class="for"></i>buts marqués</span><span><i class="against"></i>buts encaissés</span>${Object.entries(kinds).map(([t, e]) => (l.some((m) => m.type === t) ? `<span>${e} ${t}</span>` : "")).join("")}</p>
+    <div class="k-cols">${l.map((m) => `<div title="${esc(`${shortDay(m.date)} : ${m.opp}, ${m.ff ? "forfait" : `${m.gf}-${m.ga}`}`)}"><span class="up" style="height:${Math.round(up * px) + 22}px">${m.ff ? "" : `<em>${m.gf}</em><i class="for" style="height:${Math.round(m.gf * px)}px"></i>`}</span><b class="${m.res}">${m.res}</b><span class="dn" style="height:${Math.max(Math.round(dn * px) + 22, l.some((x) => x.ff) ? 62 : 0)}px">${m.ff ? `<em class="ff">forfait</em>` : `<i class="against" style="height:${Math.round(m.ga * px)}px"></i><em>${m.ga}</em>`}</span>${l.some((x) => kinds[x.type]) ? `<s>${kinds[m.type] || ""}</s>` : ""}</div>`).join("")}</div>
+    <div class="k-months">${months.map((m) => `<span style="flex:${m.n}">${esc(m.k)}</span>`).join("")}</div></div>`;
+}
+const count = (n) => `${n} match${n > 1 ? "s" : ""}`;
+function ourFigures(done) {
+  const best = [...done].sort((a, b) => b.gf - b.ga - (a.gf - a.ga))[0];
+  return `<section class="card flush">${head("Nos chiffres", `<span class="muted">${count(done.length)}</span>`)}${done.length ? `${ringOf(done, `<b>${perc(wins(done))}</b><span>de victoires</span>`)}${goalBars(done)}${placeBars(done)}${gameChart(done)}
+    ${best.res === "V" ? `<div class="row two"><span class="t">Plus belle victoire</span><span class="num">${best.gf}-${best.ga} ${esc(best.opp)}</span></div>` : ""}` : `<p class="empty">Pas encore de match joué.</p>`}</section>`;
+}
+function faceOff(name, them, us) {
+  const at = (l, h) => l.filter((m) => m.home === h), top = Math.max(0.1, ...[them, us].flatMap((l) => [mean(l, "gf"), mean(l, "ga")]));
+  const small = (l) => { const r = tallyOf(l); return `${r.V}V ${r.N}N ${r.D}D`; }, last = (l) => `<span>${l.slice(-5).map((m) => `<i class="${m.res}">${m.res}</i>`).join("")}</span>`;
+  const line = (t, a, b, max, show, sub) => `<div class="k-duel"><h3>${t}</h3><b>${show(a)}</b><span class="k-bars"><span><i class="them" style="width:${(((a || 0) / max) * 100).toFixed(1)}%"></i></span><span><i class="ours" style="width:${(((b || 0) / max) * 100).toFixed(1)}%"></i></span></span><b>${show(b)}</b>${sub ? `<p><span>${small(sub[0])}</span><span>${small(sub[1])}</span></p>` : ""}</div>`;
+  return `<section class="card flush">${head("Face à face")}<div class="k-who"><b><i class="them"></i>${esc(name)}</b><b>${esc(V.team)}<i class="ours"></i></b></div>
+    ${line("Victoires", wins(them), wins(us), 100, perc)}${line("Buts marqués par match", mean(them, "gf"), mean(us, "gf"), top, dec)}${line("Buts encaissés par match", mean(them, "ga"), mean(us, "ga"), top, dec)}
+    ${[["Victoires à domicile", true], ["Victoires à l'extérieur", false]].map(([t, h]) => line(t, wins(at(them, h)), wins(at(us, h)), 100, perc, [at(them, h), at(us, h)])).join("")}
+    <div class="k-duel k-last"><h3>5 derniers matchs</h3><p>${last(them)}${last(us)}</p></div></section>`;
+}
 const played = (p, l) => l.filter((m) => m.res && (m.presence.yes.includes(p) || m.stats[p]));
 const stars = (p, l) => l.filter((m) => m.motm?.ids.includes(p)).length;
 const total = (p, l, k) => l.reduce((a, m) => a + (m.stats[p]?.[k] || 0), 0);
@@ -275,15 +331,12 @@ function statsView() {
   const list = V.matches.filter((m) => statType === "all" || m.type === statType), done = list.filter((m) => m.res);
   const bar = `<div class="bar span">${toggle("st", statType, [["all", "Tout"], ["champ", "Championnat"], ["coupe", "Coupes"], ["amical", "Amicaux"]])}</div>`;
   if (!done.length) return bar + `<p class="card span">Pas encore de match joué.</p>`;
-  const sum = (k) => done.reduce((a, m) => a + m[k], 0), n = done.length, best = [...done].sort((a, b) => b.gf - b.ga - (a.gf - a.ga))[0];
-  const line = (a, b) => `<div class="row two"><span class="t">${a}</span><span class="num">${b}</span></div>`, avg = (k) => (sum(k) / n).toFixed(1).replace(".", ",");
   const rows = V.players.map((p) => ({ p, m: played(p.id, done).length, g: total(p.id, done, "g"), a: total(p.id, done, "a") })).sort((x, y) => y.g - x.g || y.a - x.a || y.m - x.m || byName(x.p, y.p));
   const any = rows.some((r) => r.m || r.g || r.a), voted = done.some((m) => m.motm);
   return bar + `<section class="card flush">${head("Joueurs")}${any ? `<div class="tablewrap"><table><thead><tr><th></th><th>Joueur</th><th>Matchs</th><th>Buts</th><th>Passes</th>${voted ? `<th aria-label="Homme du match" title="Homme du match">⭐</th>` : ""}</tr></thead><tbody>${rows.map((r, i) => `<tr class="${r.p.id === me ? "us" : ""}"><td>${i + 1}</td><td>${esc(r.p.name)}</td><td>${r.m}</td><td class="pts">${r.g}</td><td>${r.a}</td>${voted ? `<td>${stars(r.p.id, done)}</td>` : ""}</tr>`).join("")}</tbody></table></div>`
       : `<p class="empty">Buts, passes et présences apparaissent ici dès qu'ils sont saisis après un match.</p>`}</section>
     ${presenceCards(list)}
-    <section class="card flush">${head("L'équipe")}${line("Matchs joués", n)}${line("Bilan", record(done))}${line("Buts marqués par match", avg("gf"))}${line("Buts encaissés par match", avg("ga"))}
-      ${line("À domicile", record(done.filter((m) => m.home)))}${line("À l'extérieur", record(done.filter((m) => !m.home)))}${best.res === "V" ? line("Plus belle victoire", `${best.gf}-${best.ga} ${esc(best.opp)}`) : ""}</section>`;
+    <div class="stack">${["all", "champ"].includes(statType) ? divisionCard(V.team, true) : ""}${ourFigures(done)}</div>`;
 }
 /* ---------- poster preview (admin) ---------- */
 const drawn = {};                               // poster pictures already fetched from the private repo
@@ -437,14 +490,14 @@ function contactsCard() {
 function pageTeam() {
   const t = V.table.find((x) => x.id === teamId), games = V.all.filter((m) => m.hid === teamId || m.aid === teamId);
   const name = t?.team || (games[0] ? (games[0].hid === teamId ? games[0].home : games[0].away) : "Équipe");
-  const mine = games.filter((m) => m.hg !== null).map((m) => { const h = m.hid === teamId; return { gf: h ? m.hg : m.ag, ga: h ? m.ag : m.hg, home: h }; }).map((x) => ({ ...x, res: x.gf > x.ga ? "V" : x.gf < x.ga ? "D" : "N" }));
-  const avg = (k) => (mine.length ? (mine.reduce((a, m) => a + m[k], 0) / mine.length).toFixed(1).replace(".", ",") : "–");
-  const line = (a, b) => `<div class="row two"><span class="t">${a}</span><span class="num">${b}</span></div>`;
+  const mine = games.filter((m) => m.hg !== null).map((m) => { const h = m.hid === teamId; return { gf: h ? m.hg : m.ag, ga: h ? m.ag : m.hg, home: h, date: m.date, type: m.type, ff: !!m.ff, opp: h ? m.away : m.home }; }).map((x) => ({ ...x, res: x.gf > x.ga ? "V" : x.gf < x.ga ? "D" : "N" }));
   const list = (title, l, cls = "") => (l.length ? `<section class="card flush ${cls}">${head(title)}<div class="rows">${l.map((m) => `<div class="tg"><span class="small muted"><i class="dot ${m.type}"></i>${esc(shortDay(m.date))}, ${esc(compLabel(m))}</span>${gameLine(m, false, teamId)}</div>`).join("")}</div></section>` : "");
   const duel = teamId === "us" ? [] : V.matches.filter((m) => m.opp_id === teamId);
-  return `<div class="span"><button class="link" data-act="back">‹ Retour</button><h1 class="title">${esc(name)}</h1>${t ? `<div class="facts"><span>${t.rank}<sup>e</sup> avec ${t.pts} points</span>${form(t.form)}</div>` : `<p class="muted">Équipe hors de notre championnat</p>`}</div>
-    <div class="stack teamcol">${teamId === "us" ? "" : `<section class="card flush">${head("Nos confrontations", duel.some((m) => m.res) ? `<span class="muted">${esc(record(duel))}</span>` : "")}<div class="rows">${duel.map(matchRow).join("") || `<p class="empty">Aucun match contre eux cette saison.</p>`}</div></section>`}
-    <section class="card flush">${head(teamId === "us" ? "Nos chiffres" : "Leurs chiffres")}${line("Matchs joués", mine.length)}${line("Bilan", record(mine))}${line("Buts marqués par match", avg("gf"))}${line("Buts encaissés par match", avg("ga"))}${line("À domicile", record(mine.filter((m) => m.home)))}${line("À l'extérieur", record(mine.filter((m) => !m.home)))}</section>
+  const division = divisionCard(name, teamId === "us"), ours = V.matches.filter((m) => m.res && m.type !== "amical"), known = !!t || duel.length > 0;      // known: we read their whole calendar
+  const theirs = `<section class="card flush">${head("Leurs chiffres")}${mine.length ? `${ringOf(mine, `<b>${mine.length}</b><span>match${mine.length > 1 ? "s" : ""}</span>`)}${gameChart(mine)}` : `<p class="empty">Pas encore de match joué.</p>`}${known ? "" : `<p class="small muted foot">Seulement leurs matchs contre les équipes que nous suivons.</p>`}</section>${known && mine.length && ours.length ? faceOff(name, mine, ours) : ""}`;
+  return `<div class="span"><button class="link" data-act="back">‹ Retour</button><h1 class="title">${esc(name)}</h1>${division ? "" : `<p class="muted">Équipe hors de notre championnat</p>`}</div>
+    <div class="stack teamcol">${division}${teamId === "us" ? "" : `<section class="card flush">${head("Nos confrontations", duel.some((m) => m.res) ? `<span class="muted">${esc(record(duel))}</span>` : "")}<div class="rows">${duel.map(matchRow).join("") || `<p class="empty">Aucun match contre eux cette saison.</p>`}</div></section>`}
+    ${teamId === "us" ? ourFigures(V.matches.filter((m) => m.res)) : theirs}
     ${teamId === "us" ? "" : contactsCard()}
     ${list(teamId === "us" ? "Nos prochains matchs" : "Leurs prochains matchs", games.filter((m) => m.hg === null && daysTo(m.date) >= 0), "nextup")}</div>
     ${list(teamId === "us" ? "Nos résultats" : "Leurs résultats", games.filter((m) => m.hg !== null).reverse())}`;
